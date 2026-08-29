@@ -112,6 +112,29 @@ def main(argv: list[str] | None = None) -> int:
     seed.add_argument(
         "--start", action="store_true", help="press «Начать» too, not just deal"
     )
+    packs = subcommands.add_parser(
+        "import-pack", help="fill the library from zip archives of pictures (§8)"
+    )
+    packs.add_argument(
+        "archives",
+        nargs="+",
+        type=Path,
+        help="zip archives: the file name is the theme, each picture inside it an answer",
+    )
+    # No `--public-url` twin here, unlike `seed-demo`: this command prints
+    # what it imported and no links, so there is nothing to build from an
+    # address a browser has to be able to reach.
+    packs.add_argument(
+        "--api", default="http://127.0.0.1:8000", help="where to send the API calls"
+    )
+    packs.add_argument(
+        "--title",
+        default=None,
+        help="the theme's title, when the archive is not named after it (one archive only)",
+    )
+    packs.add_argument(
+        "--secret", action="store_true", help="import as a secret theme (§8's is_secret)"
+    )
 
     args = parser.parse_args(argv)
     if args.command == "migrate":
@@ -246,6 +269,54 @@ def main(argv: list[str] | None = None) -> int:
             f"создано тем: {demo_report.categories_created}, "
             f"картинок: {demo_report.images_created}"
         )
+        return 0
+    if args.command == "import-pack":
+        # Imported here for the reason `serve`'s imports are: `migrate` must
+        # not pull the API model tree in to run one Alembic command.
+        import asyncio
+
+        from budge.api.security import mint_session
+        from budge.api.settings import ApiSettings
+        from budge.demo.http import UrllibCaller
+        from budge.packs.importer import ImportFailed, ImportPlan
+        from budge.packs.importer import run as import_packs
+        from budge.runtime.clock import SystemClock
+
+        if args.title is not None and len(args.archives) > 1:
+            # Refused rather than applied to each: every archive would go
+            # into that one theme, and the operator would find the second
+            # pack's pictures inside the first pack's category with nothing
+            # having said so.
+            parser.error("--title называет одну тему, а архивов передано несколько")
+
+        settings = ApiSettings()
+        # §G.3's reasoning, unchanged: `BUDGE_HOST_PASSWORD` is a scrypt
+        # hash and cannot be logged in with, and the signing key mints the
+        # same cookie the login route mints.
+        caller = UrllibCaller(
+            args.api, mint_session(settings.secret_key, issued_at=SystemClock().now())
+        )
+        try:
+            import_report = asyncio.run(
+                import_packs(
+                    caller,
+                    ImportPlan(
+                        archives=tuple(args.archives),
+                        title=args.title,
+                        is_secret=args.secret,
+                    ),
+                )
+            )
+        except ImportFailed as failure:
+            print(f"импорт остановлен: {failure}", file=sys.stderr)
+            return 1
+        for imported in import_report.packs:
+            state = "создана" if imported.created else "дополнена"
+            print(
+                f"тема «{imported.title}» {state}: "
+                f"добавлено картинок {imported.images_added}, "
+                f"всего в теме {imported.images_total}"
+            )
         return 0
     return 1  # pragma: no cover - argparse rejects anything else first
 
