@@ -50,7 +50,10 @@ export function StagePage({ token, socketFactory }: StagePageProps) {
   // second for hours (§9.1's between-duel state is the common one).
   useAnimationFrame(running || capturing);
 
-  useMediaPrefetch(duel?.phase === "declared" ? duel.image_order : []);
+  // `image_order` carries `null` for a picture the library could not
+  // resolve — a hole kept in place so `index` still lines up. There is
+  // nothing to warm for one, so it never reaches the prefetcher.
+  useMediaPrefetch(duel?.phase === "declared" ? duel.image_order.filter((d) => d !== null) : []);
 
   if (frame === null) {
     return (

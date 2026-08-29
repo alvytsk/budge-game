@@ -10,6 +10,7 @@ projections were designed against exactly that answer.
 """
 
 import logging
+from collections.abc import Mapping
 
 from budge.domain.ids import CategoryId, ImageId
 from budge.services.ports import (
@@ -37,6 +38,15 @@ class UnavailableContent:
     ) -> ContentDescription:
         return ContentDescription()
 
+    async def digests(self, *, images: frozenset[ImageId]) -> Mapping[ImageId, str]:
+        """Nothing, which the frame renders as a picture that is not there.
+
+        The same choice as `describe`: a duel with no pictures on the
+        screen is visibly wrong and an operator can act on it, where a
+        raised exception would take the whole match off the air.
+        """
+        return {}
+
 
 class CachingContentDirectory:
     """Remembers every id it has ever resolved, and asks only for the rest.
@@ -52,12 +62,21 @@ class CachingContentDirectory:
     the one thing about the library that genuinely changes: caching the
     absence would make a category added after the first miss permanently
     nameless for the life of the process.
+
+    Digests are cached under the same policy, and the cost is worth naming:
+    `edit_image` can repoint a row at different bytes, and a picture
+    corrected mid-show will keep rendering its old version until the
+    process restarts. It buys the pack — up to `IMAGE_PACK_SIZE` ids, asked
+    for on every frame of a duel — being resolved once instead of sixty
+    rows per frame inside a WebSocket writer task. The stale window is one
+    evening; the query is every frame of it.
     """
 
     def __init__(self, delegate: ContentDirectory) -> None:
         self._delegate = delegate
         self._category_names: dict[CategoryId, str] = {}
         self._image_answers: dict[ImageId, str] = {}
+        self._image_digests: dict[ImageId, str] = {}
 
     async def describe(
         self, *, categories: frozenset[CategoryId], images: frozenset[ImageId]
@@ -82,6 +101,16 @@ class CachingContentDirectory:
                 if image in self._image_answers
             },
         )
+
+    async def digests(self, *, images: frozenset[ImageId]) -> Mapping[ImageId, str]:
+        missing = images - self._image_digests.keys()
+        if missing:
+            self._image_digests.update(await self._delegate.digests(images=missing))
+        return {
+            image: self._image_digests[image]
+            for image in images
+            if image in self._image_digests
+        }
 
 
 class UnavailableCategories:

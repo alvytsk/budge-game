@@ -134,7 +134,16 @@ class StageDuelFrame(Frozen):
     attacking_group: UUID
     defending_group: UUID
     category: StageCategory
-    image_order: tuple[UUID, ...]
+    # Media digests, not `ImageId`s: this is what `<img src>` fetches from
+    # `/api/media/{digest}`, which addresses bytes by sha256 and matches
+    # `^[0-9a-f]{64}$`. Both are `string` once exported to TypeScript, so
+    # the distinction has no compiler behind it — only this comment and
+    # `test_the_frames_carry_media_digests_and_never_image_ids`.
+    #
+    # `None` for a picture the library could not resolve, in place rather
+    # than dropped: `index` counts into this tuple, so a shorter one would
+    # silently show the wrong picture for the rest of the duel.
+    image_order: tuple[str | None, ...]
     index: int
     phase: DuelPhase
     timing: TimingFrame
@@ -149,7 +158,9 @@ class HostDuelFrame(Frozen):
     attacking_group: UUID
     defending_group: UUID
     category: HostCategory
-    image_order: tuple[UUID, ...]
+    # Digests, and `None` where the library could not resolve one — see
+    # `StageDuelFrame.image_order` above for both.
+    image_order: tuple[str | None, ...]
     index: int
     image_count: int
     current_answer: str | None

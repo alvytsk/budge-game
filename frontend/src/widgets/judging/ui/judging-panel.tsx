@@ -34,7 +34,10 @@ export function JudgingPanel({ frame, duel, now, send }: JudgingPanelProps) {
     true,
   );
 
-  const digest = duel.image_order[duel.index];
+  // See `DuelView`: past the end of the pack, or a picture the library
+  // could not resolve. The counter below still reads off `image_count`,
+  // so the operator sees «N из M» even when the thumbnail is missing.
+  const digest = duel.image_order[duel.index] ?? null;
 
   return (
     <section className="flex h-full flex-col gap-6 p-8">
@@ -62,7 +65,7 @@ export function JudgingPanel({ frame, duel, now, send }: JudgingPanelProps) {
 
       <div className="flex min-h-0 flex-1 items-center gap-8">
         <div className="flex w-56 flex-col gap-2">
-          {digest !== undefined && (
+          {digest !== null && (
             <img
               src={mediaUrl(digest)}
               alt={duel.current_answer ?? ""}

@@ -11,6 +11,7 @@ fails on a projection that requested an answer and filtered it out again,
 which the first would let through.
 """
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -48,6 +49,19 @@ ANSWER_PREFIX = "ОТВЕТ-НА-КАРТИНКУ-"
 NAME_PREFIX = "НАЗВАНИЕ-КАТЕГОРИИ-"
 
 
+# `api/routes/media.py`'s own acceptance rule, restated rather than
+# imported: it is private there, and a copy that drifted would fail these
+# tests loudly, which is the point.
+DIGEST = re.compile(r"^[0-9a-f]{64}$")
+
+
+def digest_for(index: int) -> str:
+    """A sha256-shaped digest. Shaped, and not merely unique, because the
+    whole point of the field is that `/api/media/{digest}` accepts it —
+    that route matches `^[0-9a-f]{64}$`, and an image id does not."""
+    return f"{index:064x}"
+
+
 def content_of(state: MatchState) -> tuple[dict[CategoryId, str], dict[ImageId, str]]:
     """A name for every category in the state and an answer for every image
     in its duel.
@@ -70,10 +84,17 @@ def content_of(state: MatchState) -> tuple[dict[CategoryId, str], dict[ImageId, 
     return names, answers
 
 
+def digests_of(state: MatchState) -> dict[ImageId, str]:
+    """A digest for every image in the duel's pack."""
+    if state.duel is None:
+        return {}
+    return {image: digest_for(index) for index, image in enumerate(state.duel.image_order)}
+
+
 def directory_for(state: MatchState) -> RecordingContentDirectory:
     """An honest directory: it answers only what it was asked."""
     names, answers = content_of(state)
-    return RecordingContentDirectory(names, answers)
+    return RecordingContentDirectory(names, answers, digests_of(state))
 
 
 def over_answering_directory_for(state: MatchState) -> OverAnsweringContentDirectory:
@@ -88,7 +109,7 @@ def over_answering_directory_for(state: MatchState) -> OverAnsweringContentDirec
     what the frame does with content it did not ask for.
     """
     names, answers = content_of(state)
-    return OverAnsweringContentDirectory(names, answers)
+    return OverAnsweringContentDirectory(names, answers, digests_of(state))
 
 
 def dumped(frame: Any) -> dict[str, Any]:
@@ -351,8 +372,78 @@ async def test_a_declared_duel_carries_the_whole_image_pack_to_the_stage() -> No
 
     assert state.duel is not None
     assert frame.duel is not None
-    assert frame.duel.image_order == tuple(state.duel.image_order)
+    assert frame.duel.image_order == tuple(digests_of(state)[i] for i in state.duel.image_order)
     assert len(frame.duel.image_order) > 1
+
+
+async def test_the_frames_carry_media_digests_and_never_image_ids() -> None:
+    """The pack on the wire is what `<img src>` can fetch.
+
+    `ImageId` is the primary key of a row in `images`; the media route
+    addresses bytes by sha256 and matches `^[0-9a-f]{64}$`. A frame
+    carrying the id looks identical in TypeScript — both are `string` —
+    and 404s every picture in every duel, on both surfaces at once.
+
+    Kills on: `image_order=tuple(duel.image_order)`, which is what this
+    was."""
+    state, *_ = build_declared_state()
+    assert state.duel is not None
+    ids = {str(image) for image in state.duel.image_order}
+
+    stage = await project_stage(state, now=NOW, events=(), directory=directory_for(state))
+    host = await project_host(state, now=NOW, events=(), directory=directory_for(state))
+
+    assert stage.duel is not None
+    assert host.duel is not None
+    for order in (stage.duel.image_order, host.duel.image_order):
+        assert not ({str(entry) for entry in order} & ids)
+        assert all(entry is not None and DIGEST.match(entry) for entry in order)
+
+
+async def test_the_stage_asks_for_picture_digests_but_never_for_answers() -> None:
+    """Ruling 1 survives the digest lookup, and this is why it is a
+    separate method on the port rather than a wider `describe`.
+
+    Kills on: resolving digests by asking `describe(images=...)`, which
+    puts sixty answers into the stage projection's scope to be filtered
+    out again — the exact shape ruling 1 exists to forbid."""
+    state, *_ = build_declared_state()
+    directory = directory_for(state)
+    assert state.duel is not None
+
+    await project_stage(state, now=NOW, events=(), directory=directory)
+
+    assert directory.asked_digests == frozenset(state.duel.image_order)
+    assert directory.asked_images == frozenset()
+
+
+async def test_an_image_the_library_cannot_resolve_keeps_its_place_as_null() -> None:
+    """Ruling 3's shape, applied to the pack: the defect is visible and
+    the positions still line up.
+
+    `index` is the domain's index into this tuple and the host's «картинка
+    N из M» counts it, so dropping an unresolvable entry would silently
+    show the wrong picture for the rest of the duel. Nothing deletes image
+    rows (`LibraryCatalogue` has no DELETE at all), so this is a defect
+    rather than a state to design for — it just must not desync."""
+    state, *_ = build_declared_state()
+    assert state.duel is not None
+    names, answers = content_of(state)
+    partial = dict(digests_of(state))
+    absent = state.duel.image_order[0]
+    del partial[absent]
+
+    frame = await project_stage(
+        state,
+        now=NOW,
+        events=(),
+        directory=RecordingContentDirectory(names, answers, partial),
+    )
+
+    assert frame.duel is not None
+    assert len(frame.duel.image_order) == len(state.duel.image_order)
+    assert frame.duel.image_order[0] is None
+    assert all(entry is not None for entry in frame.duel.image_order[1:])
 
 
 async def test_a_match_in_setup_has_no_current_player() -> None:

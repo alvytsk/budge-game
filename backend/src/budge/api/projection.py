@@ -8,12 +8,19 @@ earlier than the frame. The §11 whole-tree test stays as the backstop; the
 test that reads `RecordingContentDirectory.asked_categories` is the stronger
 statement.
 
+The stage does need to know *where* each picture is, and that is why
+`ContentDirectory` has a second method. `digests` answers the question
+«какие байты» without `describe` ever being handed an image id, so ruling 1
+survives a projection that fills sixty `<img src>`s: a wider `describe`
+returning digests would have forced `images=...` here and put every answer
+one attribute access from the frame the room reads.
+
 Both functions are `async` because both await the directory. That is
 precisely why ruling 9 puts them in each subscriber's own writer task and
 not in `Broadcaster.publish`, which §6.1 forbids to await at all.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from datetime import datetime
 
@@ -128,6 +135,22 @@ def _host_category(category: CategoryId, described: ContentDescription) -> HostC
     return HostCategory(id=category, name=described.category_names.get(category))
 
 
+def _pack(order: Sequence[ImageId], found: Mapping[ImageId, str]) -> tuple[str | None, ...]:
+    """The duel's pack as the two clients need it: media digests.
+
+    `ImageId` is a row in `images`; `/api/media/{digest}` addresses bytes by
+    sha256 and refuses anything else. Sending the id renders nothing, on
+    both surfaces, for every picture of every duel — and TypeScript cannot
+    see it, because both are `string` on the wire.
+
+    Positions are preserved and an unresolvable id becomes `None` rather
+    than being dropped. `index` counts into this tuple, and «картинка N из
+    M» is read off its length: a shorter tuple would not show one picture
+    less, it would show the wrong picture for the rest of the duel.
+    """
+    return tuple(found.get(image) for image in order)
+
+
 async def project_stage(
     state: MatchState,
     *,
@@ -144,6 +167,12 @@ async def project_stage(
     described = await directory.describe(categories=revealed_categories, images=frozenset())
 
     duel = state.duel
+    # A separate question, so ruling 1 above survives the picture URLs: the
+    # stage learns *where* each picture is without an answer ever entering
+    # this function's scope.
+    pack = (
+        await directory.digests(images=frozenset(duel.image_order)) if duel is not None else {}
+    )
     stage_duel: StageDuelFrame | None = None
     if duel is not None:
         # The defender's group, whose category `AttackDeclared` revealed
@@ -158,7 +187,7 @@ async def project_stage(
             category=(
                 _stage_category(defending, described) if defending is not None else HiddenCategory()
             ),
-            image_order=tuple(duel.image_order),
+            image_order=_pack(duel.image_order, pack),
             index=duel.index,
             phase=duel.phase,
             timing=_timing(duel),
@@ -235,6 +264,9 @@ async def project_host(
         if 0 <= duel.index < len(duel.image_order):
             images = frozenset({duel.image_order[duel.index]})
     described = await directory.describe(categories=categories, images=images)
+    pack = (
+        await directory.digests(images=frozenset(duel.image_order)) if duel is not None else {}
+    )
 
     host_duel: HostDuelFrame | None = None
     if duel is not None:
@@ -247,7 +279,7 @@ async def project_host(
             attacking_group=duel.attacking_group,
             defending_group=duel.defending_group,
             category=_host_category(duel.category, described),
-            image_order=tuple(duel.image_order),
+            image_order=_pack(duel.image_order, pack),
             index=duel.index,
             image_count=len(duel.image_order),
             current_answer=(

@@ -121,7 +121,7 @@ export interface HostDuelFrame {
   attacking_group: string;
   defending_group: string;
   category: HostCategory;
-  image_order: string[];
+  image_order: (string | null)[];
   index: number;
   image_count: number;
   current_answer: string | null;
@@ -265,7 +265,7 @@ export interface StageDuelFrame {
   attacking_group: string;
   defending_group: string;
   category: NamedCategory | HiddenCategory;
-  image_order: string[];
+  image_order: (string | null)[];
   index: number;
   phase: DuelPhase;
   timing: TimingFrame;
