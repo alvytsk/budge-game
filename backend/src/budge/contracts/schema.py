@@ -33,6 +33,7 @@ from budge.api.schemas.library import (
 from budge.api.schemas.media import UploadedMediaBody
 from budge.api.schemas.rest import (
     AddPlayerBody,
+    ArchiveMatchBody,
     AssignSecretBody,
     CreatedMatchBody,
     CreateMatchBody,
@@ -66,6 +67,7 @@ ROOTS: tuple[tuple[type[BaseModel], JsonSchemaMode], ...] = (
     (AddPlayerBody, "validation"),
     (AssignSecretBody, "validation"),
     (ResetMatchBody, "validation"),
+    (ArchiveMatchBody, "validation"),
     (CreateCategoryBody, "validation"),
     (EditCategoryBody, "validation"),
     (SetActiveBody, "validation"),

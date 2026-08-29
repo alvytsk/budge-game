@@ -1,5 +1,6 @@
 export {
   useAddPlayer,
+  useArchiveMatch,
   useAssignSecret,
   useCreateMatch,
   useDeal,

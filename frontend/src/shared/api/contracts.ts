@@ -22,6 +22,10 @@ export interface AddPlayerBody {
   colour: string;
 }
 
+export interface ArchiveMatchBody {
+  archived: boolean;
+}
+
 export interface AssignSecretBody {
   player_id: string;
   category: string;
@@ -185,6 +189,12 @@ export interface MatchSummaryBody {
   winner_id: string | null;
   last_seq: number;
   players: PlayerSummaryBody[];
+  board: BoardBody;
+  player_count: number;
+  created_at: string;
+  last_event_at: string | null;
+  duels: number;
+  archived: boolean;
 }
 
 export interface NamedCategory {
@@ -210,6 +220,7 @@ export interface PlayerFrame {
 }
 
 export interface PlayerSummaryBody {
+  id: string;
   name: string;
   colour: string;
   eliminated: boolean;

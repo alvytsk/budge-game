@@ -1,11 +1,10 @@
 import type { ReadinessBody } from "@/shared/api";
+import { plural } from "@/shared/lib/plural";
 
 /** «в 1 теме», «в 2 темах». The prepositional plural is one form in
- * Russian, so only the 1/21/31 singular is special — and 11 is not one of
- * them. */
+ * Russian, so the second and third forms are the same word. */
 function themes(count: number): string {
-  const singular = count % 10 === 1 && count % 100 !== 11;
-  return `${count} ${singular ? "теме" : "темах"}`;
+  return `${count} ${plural(count, "теме", "темах", "темах")}`;
 }
 
 /** §D: there are three reasons, they are independent, and every one that

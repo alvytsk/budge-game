@@ -22,6 +22,7 @@ from budge.db.store import UnitOfWork
 from budge.domain.actions import AddPlayer, AssignSecret, DealBoard
 from budge.domain.board import BoardSize
 from budge.domain.errors import RejectionReason
+from budge.domain.events import DuelResolved, MatchCreated
 from budge.domain.ids import CategoryId, MatchId, PlayerId
 from budge.domain.settings import MatchSettings
 from budge.domain.state import MatchStatus
@@ -30,7 +31,7 @@ from budge.runtime.materialiser import Materialiser
 from budge.runtime.origins import Accepted, Failed, Rejected
 from budge.services.ports import RuntimeCode
 from support.fakes import FakeCategoryBank, FakeClock
-from support.streams import BASE_TIME
+from support.streams import BASE_TIME, build_rich_stream
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")]
 
@@ -268,8 +269,9 @@ async def test_the_list_reads_the_read_model(
     lifecycle, gateway, manager = build(sessions)
     try:
         match_id, _ = await lifecycle.create(BOARD, MatchSettings(), 2)
+        player_id = PlayerId(uuid4())
         await gateway.submit(
-            match_id, AddPlayer(player_id=PlayerId(uuid4()), name="Аня", colour="#111111")
+            match_id, AddPlayer(player_id=player_id, name="Аня", colour="#111111")
         )
 
         summaries = await lifecycle.summaries()
@@ -278,7 +280,101 @@ async def test_the_list_reads_the_read_model(
 
     assert [summary.id for summary in summaries] == [match_id]
     assert summaries[0].status == MatchStatus.SETUP.value
-    assert summaries[0].players == (("Аня", "#111111", False),)
+    assert summaries[0].players == ((str(player_id), "Аня", "#111111", False),)
+    # The shape of a match with no players yet is exactly what the list has
+    # to show, so it comes from the row and not from a fold.
+    assert summaries[0].board == (BOARD.width, BOARD.height)
+    assert summaries[0].player_count == 2
+    assert summaries[0].created_at is not None
+    # Two events so far and neither is a duel: the row says the match was
+    # opened, and says nothing was played in it.
+    assert summaries[0].duels == 0
+    assert summaries[0].last_event_at is not None
+    assert summaries[0].archived is False
+
+
+async def test_the_list_counts_the_duels_a_match_actually_played(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """The one figure that separates a match that was played from one that
+    was opened and abandoned — and the list has nothing else to say it with,
+    because a finished match and an abandoned one both end up as a row with
+    a status on it.
+
+    Written straight through the repository: `build_rich_stream` is a whole
+    match including ten resolved duels, and playing that over the gateway
+    would mean stocking a library to draw pictures from for a number that
+    counts rows.
+
+    Kills on: counting every event, or counting the wrong wire name — both
+    give a number that looks plausible and is not the duels.
+    """
+    recorded = build_rich_stream()
+    created = recorded.events[0]
+    assert isinstance(created, MatchCreated)
+    await MatchRepository(sessions).create(recorded.state.id, created, operation_id="op-create")
+    uow = UnitOfWork(sessions)
+    for offset, event in enumerate(recorded.events[1:]):
+        async with uow.begin() as tx:
+            await tx.append(
+                recorded.state.id,
+                expected_last_seq=offset + 1,
+                events=(event,),
+                operation_id=f"op-{offset}",
+            )
+    lifecycle, _gateway, manager = build(sessions)
+    try:
+        summaries = await lifecycle.summaries()
+    finally:
+        await manager.shutdown()
+
+    expected = sum(1 for event in recorded.events if isinstance(event, DuelResolved))
+    assert expected > 0
+    assert summaries[0].duels == expected
+    assert summaries[0].last_event_at is not None
+
+
+async def test_a_match_put_away_leaves_the_list_and_comes_back(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """Soft, like §5.3's content: the row moves between two lists and the
+    log is never touched.
+
+    Kills on: an archive the operator cannot undo, and on one list that
+    shows both halves — putting a match away would look as if it had not
+    worked."""
+    lifecycle, _gateway, manager = build(sessions)
+    try:
+        match_id, _ = await lifecycle.create(BOARD, MatchSettings(), 2)
+
+        await lifecycle.set_archived(match_id, archived=True)
+        assert await lifecycle.summaries() == ()
+        archived = await lifecycle.summaries(archived=True)
+        assert [summary.id for summary in archived] == [match_id]
+        assert archived[0].archived is True
+        # The log is what it was: the match still loads, and its state is
+        # the state it had.
+        assert (await lifecycle.state_of(match_id)).status is MatchStatus.SETUP
+
+        await lifecycle.set_archived(match_id, archived=False)
+        assert [summary.id for summary in await lifecycle.summaries()] == [match_id]
+        assert await lifecycle.summaries(archived=True) == ()
+    finally:
+        await manager.shutdown()
+
+
+async def test_archiving_a_match_nobody_created_says_so(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """Kills on: an UPDATE that matches no row and reports success."""
+    from budge.db.errors import MatchNotFound
+
+    lifecycle, _gateway, manager = build(sessions)
+    try:
+        with pytest.raises(MatchNotFound):
+            await lifecycle.set_archived(MatchId(uuid4()), archived=True)
+    finally:
+        await manager.shutdown()
 
 
 async def test_the_list_is_empty_when_nothing_has_been_created(

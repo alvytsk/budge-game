@@ -3,6 +3,7 @@ says the same thing whether it was maintained event by event or rebuilt from
 the log in one pass. Anything the incremental path can do that the rebuild
 cannot is a bug in the incremental path."""
 
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -68,7 +69,13 @@ async def _play_whole_match(
 
 async def _snapshot(
     sessions: async_sessionmaker[AsyncSession], match_id: MatchId
-) -> tuple[str, UUID | None, list[tuple[UUID, str, str, bool]]]:
+) -> tuple[str, UUID | None, tuple[int, int, int], list[tuple[UUID, str, str, bool]]]:
+    """Everything in the read model that a log can explain.
+
+    `archived_at` is deliberately not here: no event implies it, so a
+    rebuild has nothing to reproduce it from and must leave it alone —
+    which is what `test_a_rebuild_leaves_the_archive_flag_alone` asserts
+    instead."""
     async with sessions() as session:
         match = (await session.execute(select(Match).where(Match.id == match_id))).scalar_one()
         players = (
@@ -81,6 +88,7 @@ async def _snapshot(
     return (
         match.status,
         match.winner_id,
+        (match.board_width, match.board_height, match.player_count),
         [(p.player_id, p.name, p.colour, p.eliminated) for p in players],
     )
 
@@ -89,7 +97,7 @@ async def test_the_projection_follows_the_match_to_its_end(
     clean_db: None, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
     recorded = await _play_whole_match(sessions, until=MatchWon)
-    status, winner_id, players = await _snapshot(sessions, recorded.state.id)
+    status, winner_id, _shape, players = await _snapshot(sessions, recorded.state.id)
     assert status == MatchStatus.FINISHED.value
     assert winner_id == recorded.state.winner
     assert len(players) == 2
@@ -121,7 +129,7 @@ async def test_the_projection_reflects_running_before_the_match_ends(
                 events=(event,),
                 operation_id=f"op-{offset}",
             )
-    status, _, _ = await _snapshot(sessions, recorded.state.id)
+    status, _, _, _ = await _snapshot(sessions, recorded.state.id)
     assert status == MatchStatus.RUNNING.value
 
 
@@ -164,6 +172,13 @@ async def test_a_rebuild_discards_whatever_was_there_before(
         ).scalar_one()
         match.status = MatchStatus.SETUP.value
         match.winner_id = None
+        # The board is a copy of `MatchCreated`, so a repair has to restore
+        # it from the log like everything else here. Kills on: a projection
+        # that never handles `MatchCreated` — the columns would survive
+        # only because `rebuild` does not clear them.
+        match.board_width = 99
+        match.board_height = 99
+        match.player_count = 9
         existing_players = (
             await session.execute(
                 select(MatchPlayer)
@@ -213,11 +228,37 @@ async def test_a_rebuild_from_the_database_alone_restores_the_projection(
         ).scalar_one()
         match.status = MatchStatus.SETUP.value
         match.winner_id = None
+        match.board_width = 99
+        match.board_height = 99
+        match.player_count = 9
         await session.execute(delete(MatchPlayer).where(MatchPlayer.match_id == recorded.state.id))
     events = await MatchRepository(sessions).read_events(recorded.state.id)
     async with sessions() as session, session.begin():
         await rebuild(session, recorded.state.id, events)
     assert await _snapshot(sessions, recorded.state.id) == expected
+
+
+async def test_a_rebuild_leaves_the_archive_flag_alone(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """`archived_at` is metadata about the row, not a fold of events — like
+    `created_at` beside it. A rebuild that reset the columns it does not
+    know how to reproduce would un-archive every match an operator had put
+    away, and they would have no way to tell that had happened."""
+    recorded = await _play_whole_match(sessions, until=MatchWon)
+    when = datetime(2026, 8, 29, 12, 0, tzinfo=UTC)
+    async with sessions() as session, session.begin():
+        match = (
+            await session.execute(select(Match).where(Match.id == recorded.state.id))
+        ).scalar_one()
+        match.archived_at = when
+    async with sessions() as session, session.begin():
+        await rebuild(session, recorded.state.id, recorded.events)
+    async with sessions() as session:
+        match = (
+            await session.execute(select(Match).where(Match.id == recorded.state.id))
+        ).scalar_one()
+    assert match.archived_at == when
 
 
 async def test_the_projection_is_written_in_the_appending_transaction(
@@ -252,7 +293,7 @@ async def test_a_full_reset_empties_the_roster_and_returns_the_match_to_setup(
     would show a winner for a match that is once again sitting in setup.
     """
     recorded = await _play_whole_match(sessions)
-    status, winner_id, players = await _snapshot(sessions, recorded.state.id)
+    status, winner_id, _shape, players = await _snapshot(sessions, recorded.state.id)
     assert status == MatchStatus.SETUP.value
     assert winner_id is None
     assert players == []
@@ -269,7 +310,7 @@ async def test_a_reset_that_keeps_the_roster_un_eliminates_everyone(
     `eliminated` -- the match would be replayed with a player already out.
     """
     recorded = await _play_whole_match(sessions, until=MatchReset)
-    status, winner_id, players = await _snapshot(sessions, recorded.state.id)
+    status, winner_id, _shape, players = await _snapshot(sessions, recorded.state.id)
     assert status == MatchStatus.SETUP.value
     assert winner_id is None
     assert len(players) == 2

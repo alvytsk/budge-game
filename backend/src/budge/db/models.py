@@ -70,6 +70,22 @@ class Match(Base):
     # transaction that writes the genesis event at seq=1. A default of 0
     # would describe a row state that is never actually persisted.
     last_seq: Mapped[int] = mapped_column(Integer)
+    # The shape of the match, copied from `MatchCreated`. Plan 2 kept these
+    # out on the grounds that a copy invites trust it has not earned; the
+    # admin list is what changed the balance, because it has to show the
+    # board of a match that has no players yet and the only other source is
+    # every log ever written. Written at creation and by
+    # `projection.rebuild`, so the two paths cannot drift apart silently —
+    # `test_the_incremental_path_and_a_rebuild_agree` is what says so.
+    board_width: Mapped[int] = mapped_column(Integer)
+    board_height: Mapped[int] = mapped_column(Integer)
+    player_count: Mapped[int] = mapped_column(Integer)
+    # §5.3's «удаляется только мягко» applied to matches: the operator's
+    # list hides an archived match, and nothing else in the system reads
+    # this. Not derived from the log and deliberately not cleared by
+    # `rebuild` — like `created_at` above it, this is metadata about the
+    # row, not a fold of events.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint(f"status IN ({_STATUSES})", name="ck_matches_status_valid"),

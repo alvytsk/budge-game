@@ -16,7 +16,9 @@ from budge.api.principal import require_host
 from budge.api.projection import project_host
 from budge.api.schemas.rest import (
     AddPlayerBody,
+    ArchiveMatchBody,
     AssignSecretBody,
+    BoardBody,
     CreateMatchBody,
     MatchSummaryBody,
     PlayerSummaryBody,
@@ -134,10 +136,36 @@ async def reset_match(match_id: UUID, body: ResetMatchBody, request: Request) ->
     return await _run(request, MatchId(match_id), ResetMatch(keep_roster=body.keep_roster))
 
 
+@router.post("/{match_id}/archive")
+async def archive_match(match_id: UUID, body: ArchiveMatchBody, request: Request) -> JSONResponse:
+    """Put a match away, or take it back out.
+
+    Not a command and so not `_run`: no event implies it, and a live match
+    goes on running while it is archived. §5.3's «удаляется только мягко»
+    is the library's rule and the reason carries over — the log is the
+    record of an edition that was actually played, and one misclick on a
+    list should not be able to end it.
+    """
+    try:
+        await _services(request).lifecycle.set_archived(
+            MatchId(match_id), archived=body.archived
+        )
+    except MatchNotFound:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="no such match"
+        ) from None
+    return JSONResponse({"outcome": "accepted"})
+
+
 @router.get("")
-async def list_matches(request: Request) -> list[MatchSummaryBody]:
-    """Ruling 14: §5.2's read model, read at last."""
-    summaries = await _services(request).lifecycle.summaries()
+async def list_matches(request: Request, archived: bool = False) -> list[MatchSummaryBody]:
+    """Ruling 14: §5.2's read model, read at last.
+
+    One half of the list at a time: `?archived=true` is the archive, and
+    the default is everything else. A single list with a flag per row would
+    make putting a match away look as if it had not worked.
+    """
+    summaries = await _services(request).lifecycle.summaries(archived=archived)
     return [
         MatchSummaryBody(
             id=summary.id,
@@ -145,9 +173,17 @@ async def list_matches(request: Request) -> list[MatchSummaryBody]:
             winner_id=UUID(summary.winner_id) if summary.winner_id is not None else None,
             last_seq=summary.last_seq,
             players=tuple(
-                PlayerSummaryBody(name=name, colour=colour, eliminated=eliminated)
-                for name, colour, eliminated in summary.players
+                PlayerSummaryBody(
+                    id=UUID(player_id), name=name, colour=colour, eliminated=eliminated
+                )
+                for player_id, name, colour, eliminated in summary.players
             ),
+            board=BoardBody(width=summary.board[0], height=summary.board[1]),
+            player_count=summary.player_count,
+            created_at=summary.created_at,
+            last_event_at=summary.last_event_at,
+            duels=summary.duels,
+            archived=summary.archived,
         )
         for summary in summaries
     ]
