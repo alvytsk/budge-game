@@ -208,3 +208,13 @@ class HostFrame(Frozen):
     # console greys out what is not here rather than sending an attack and
     # learning from the rejection.
     legal_attacks: dict[UUID, tuple[UUID, ...]]
+    # Player id to the category id assigned as that player's secret (§2.3),
+    # empty until the first `SecretAssigned`. Without it the setup screen's
+    # picker was write-only: it posted the choice and was never told the
+    # server had kept it, so a reload — or a second operator on a second
+    # machine — read «—» over a match whose secrets were all assigned.
+    #
+    # Ids, not names. The console already lists the secret categories to
+    # choose from, titles and all, and a name here would mean describing
+    # categories the projection has no other reason to ask about.
+    secrets: dict[UUID, UUID]

@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import { hostFrame } from "../../../../testing/host-frames";
+import { ATTACKER, hostFrame } from "../../../../testing/host-frames";
 import { renderWithQuery } from "../../../../testing/query";
 import { server } from "../../../../testing/server";
 import { MatchSetup } from "./match-setup";
@@ -79,6 +79,38 @@ describe("MatchSetup", () => {
     const options = Array.from(picker.querySelectorAll("option")).map((node) => node.textContent);
     expect(options).toContain("Тайна");
     expect(options).not.toContain("Кино");
+  });
+
+  it("shows the secret the match already holds for a player", async () => {
+    // The picker used to be write-only: it posted the choice and was never
+    // told the server kept it, so a reload read «—» over four assignments
+    // and the operator assigned them all again.
+    stock();
+    renderWithQuery(
+      <MatchSetup frame={hostFrame({ secrets: { [ATTACKER]: "s1" } })} matchId={MATCH} />,
+    );
+    await screen.findAllByRole("option", { name: "Тайна" });
+    expect(screen.getByLabelText("Секрет Аня")).toHaveValue("s1");
+    // The other player has none yet, and «—» is the honest answer for that.
+    expect(screen.getByLabelText("Секрет Борис")).toHaveValue("");
+  });
+
+  it("names a secret whose category has since left the secret pool", async () => {
+    // A category can be deactivated, or made ordinary, after it was
+    // assigned — the assignment survives in the match. Kills on: leaving
+    // the value matching no option, which a `<select>` renders as its first
+    // one, so the operator would read somebody else's theme as this
+    // player's secret.
+    stock();
+    renderWithQuery(
+      <MatchSetup frame={hostFrame({ secrets: { [ATTACKER]: "c1" } })} matchId={MATCH} />,
+    );
+    await screen.findAllByRole("option", { name: "Тайна" });
+    const picker = screen.getByLabelText("Секрет Аня");
+    expect(picker).toHaveValue("c1");
+    expect(Array.from(picker.querySelectorAll("option")).map((n) => n.textContent)).toContain(
+      "Кино",
+    );
   });
 
   it("labels the button «Раздать» before a board exists", async () => {

@@ -90,6 +90,7 @@ export function hostFrame(overrides: Partial<HostFrame> = {}): HostFrame {
     last_event_types: [],
     resolution: null,
     legal_attacks: { g1: ["g2"], g2: ["g1"] },
+    secrets: {},
     ...overrides,
   };
 }

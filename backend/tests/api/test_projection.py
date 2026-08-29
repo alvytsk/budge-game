@@ -21,10 +21,12 @@ import pytest
 from domain.conftest import (
     BASE_TIME,
     apply,
+    build_created_state,
     build_dealt_state,
     build_declared_state,
     build_duel_state,
     build_running_state,
+    build_setup_state,
 )
 from budge.api.projection import project_host, project_stage
 from budge.api.schemas.frames import HiddenCategory, NamedCategory
@@ -278,6 +280,41 @@ async def test_no_attack_is_legal_while_a_duel_is_running() -> None:
     frame = await project_host(state, now=NOW, events=(), directory=directory_for(state))
 
     assert frame.legal_attacks == {}
+
+
+async def test_the_host_frame_carries_every_assigned_secret() -> None:
+    """The console's picker posts a choice and then has to be told the
+    server kept it — otherwise a reload reads «—» over a match whose
+    secrets are all assigned, and the operator assigns them twice.
+
+    Kills on: projecting an empty map, or one keyed by anything but the
+    player."""
+    state, players = build_setup_state()
+
+    frame = await project_host(state, now=NOW, events=(), directory=directory_for(state))
+
+    assert frame.secrets == {player: state.secrets[player] for player in players}
+
+
+async def test_a_match_with_nothing_assigned_yet_carries_an_empty_map() -> None:
+    """Kills on: a `None` for the whole map, which the console would have to
+    special-case before it could look a player up in it."""
+    state = build_created_state()
+
+    frame = await project_host(state, now=NOW, events=(), directory=directory_for(state))
+
+    assert frame.secrets == {}
+
+
+async def test_the_stage_is_told_nobody_s_secret() -> None:
+    """§7.1 gives the pult everything and the room the board. Which
+    category belongs to which player is the one thing §2.3 keeps back until
+    it is played, so the field exists on one frame and not the other."""
+    state, _players = build_setup_state()
+
+    frame = await project_stage(state, now=NOW, events=(), directory=directory_for(state))
+
+    assert not hasattr(frame, "secrets")
 
 
 async def test_both_frames_carry_the_batch_s_wire_names() -> None:

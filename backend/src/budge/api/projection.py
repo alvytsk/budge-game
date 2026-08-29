@@ -314,4 +314,5 @@ async def project_host(
         last_event_types=_wire_names(events),
         resolution=_resolution(events),
         legal_attacks=_legal_attacks(state),
+        secrets=dict(state.secrets),
     )

@@ -146,6 +146,7 @@ export interface HostFrame {
   last_event_types: string[];
   resolution: ResolutionFrame | null;
   legal_attacks: Record<string, string[]>;
+  secrets: Record<string, string>;
 }
 
 export interface HostGroupFrame {
