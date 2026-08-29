@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { shortfallOf, useCategories, useCreateCategory, useReadiness } from "@/features/library";
 import { CategoryEditor } from "@/widgets/category-editor";
@@ -19,11 +20,23 @@ export function LibraryPage() {
   // large enough while one category is running low, and `ready` alone
   // would hide it. Naming is driven by `shortfallOf`, not by `ready`.
   const missing = readiness.data ? shortfallOf(readiness.data) : [];
+  // The badge above counts the thin themes; this is where it says which.
+  // The list already prints every count next to every title, so marking
+  // the ones under the threshold costs a colour and saves the operator
+  // comparing sixteen numbers against a bar they have to remember.
+  const thin = new Set(readiness.data?.thin.map((row) => row.id) ?? []);
 
   return (
     <div className="flex h-full min-h-0">
       <aside className="flex w-80 flex-col gap-4 overflow-auto border-white/10 border-r p-6">
-        <h2 className="font-display text-2xl uppercase">Библиотека</h2>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-2xl uppercase">Библиотека</h2>
+          {/* The way back. The match list links here; nothing linked back,
+              and the header's wordmark was not a link either. */}
+          <Link to="/host" className="text-sm text-stage-muted underline">
+            Партии
+          </Link>
+        </div>
 
         {readiness.data && (
           <p
@@ -50,7 +63,11 @@ export function LibraryPage() {
                 <span className={category.is_active ? "" : "line-through opacity-50"}>
                   {category.title}
                 </span>
-                <span data-testid={`count-${category.id}`} className="text-stage-muted">
+                <span
+                  data-testid={`count-${category.id}`}
+                  data-thin={thin.has(category.id)}
+                  className="text-stage-muted data-[thin=true]:text-amber-300"
+                >
                   {category.active_image_count}
                 </span>
               </button>

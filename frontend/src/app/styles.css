@@ -16,6 +16,29 @@ body,
   height: 100%;
 }
 
+/* Native controls are painted by the browser, not by this stylesheet. An
+   `<option>` inherits `color` from its `<select>`, but the popup the
+   browser drops is drawn on the browser's own background — and with no
+   declared scheme that background is light. The secret picker in match
+   setup was `text-stage-ink` on it: near-white on white, every theme
+   invisible. No player could be given a secret, so `DealBoard` refused
+   every deal with `secret_missing` and no match could be started at all.
+
+   One declaration fixes the whole family at once — the select popup, the
+   number spinners on the setup screen, scrollbars, focus rings, autofill. */
+html {
+  color-scheme: dark;
+}
+
+/* Belt and braces for the control this actually bit: Firefox under Linux
+   has shipped versions that paint a select's popup without consulting
+   `color-scheme`. An explicit pair costs nothing, and unlike the utility
+   class on the control itself it reaches the popup. */
+option {
+  background: var(--color-stage);
+  color: var(--color-stage-ink);
+}
+
 body {
   margin: 0;
   background: var(--color-stage);

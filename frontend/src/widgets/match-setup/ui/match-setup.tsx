@@ -11,10 +11,9 @@ const COLOURS = ["#e4572e", "#2e86e4", "#3fb950", "#d4a017", "#a371f7", "#e45ea0
 export interface MatchSetupProps {
   frame: HostFrame;
   matchId: string;
-  stageToken: string;
 }
 
-export function MatchSetup({ frame, matchId, stageToken }: MatchSetupProps) {
+export function MatchSetup({ frame, matchId }: MatchSetupProps) {
   const categories = useCategories();
   const cells = frame.board.width * frame.board.height;
   const readiness = useReadiness(cells, frame.player_count);
@@ -35,10 +34,6 @@ export function MatchSetup({ frame, matchId, stageToken }: MatchSetupProps) {
 
   return (
     <section className="flex flex-col gap-8 p-8">
-      <p className="rounded-lg bg-white/5 p-3 font-mono text-sm text-stage-muted">
-        {`Экран сцены: ${window.location.origin}/stage/${stageToken}`}
-      </p>
-
       {readiness.isError ? (
         // §D's whole point is naming a reason instead of a mute screen —
         // a failed request is a reason too, and treating it like a still-

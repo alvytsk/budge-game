@@ -2,12 +2,24 @@ import { act, screen } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeSocketFactory } from "../../../../testing/fake-socket";
-import { ATTACKER, hostDuel, hostFrame, timing } from "../../../../testing/host-frames";
+import {
+  ATTACKER,
+  DEFENDER,
+  hostDuel,
+  hostFrame,
+  player,
+  timing,
+} from "../../../../testing/host-frames";
 import { renderWithQuery } from "../../../../testing/query";
 import { server } from "../../../../testing/server";
 import { MatchPage } from "./match-page";
 
 const MATCH = "33333333-3333-3333-3333-333333333333";
+
+const ROSTER = [
+  player({ id: ATTACKER, name: "Аня", colour: "#e4572e" }),
+  player({ id: DEFENDER, name: "Боря", colour: "#2e86e4" }),
+];
 
 function mount() {
   server.use(
@@ -57,6 +69,53 @@ describe("MatchPage", () => {
     send(hostFrame({ status: "running", duel: hostDuel({ phase: "running" }) }));
     expect(screen.getByTestId("answer")).toHaveTextContent("Титаник");
     expect(screen.queryByTestId("group-g1")).toBeNull();
+  });
+
+  it.each([
+    ["setup", hostFrame({ status: "setup" })],
+    ["board", hostFrame({ status: "running", duel: null })],
+    ["judging", hostFrame({ status: "running", duel: hostDuel({ phase: "running" }) })],
+    ["over", hostFrame({ status: "finished", duel: null })],
+  ])("keeps the stage link reachable in the %s beat", async (_beat, frame) => {
+    // It used to live on the setup screen alone, so it left the console
+    // the moment the match started — and the address of the projector is
+    // exactly what an operator needs again after a screen goes dark
+    // mid-show.
+    const { send } = mount();
+    send(frame);
+    // `findBy`, not `getBy`: the token comes from the snapshot query, not
+    // from the socket, so the header fills in one tick after the frame.
+    expect(await screen.findByTestId("stage-link")).toHaveAttribute(
+      "href",
+      expect.stringContaining("/stage/tok-123"),
+    );
+  });
+
+  it.each([
+    ["board", hostFrame({ status: "running", duel: null, players: ROSTER })],
+    [
+      "judging",
+      hostFrame({
+        status: "running",
+        duel: hostDuel({ phase: "running" }),
+        players: ROSTER,
+      }),
+    ],
+  ])("names the players in the %s beat", (_beat, frame) => {
+    // The board labels its rectangles with category names and says nobody's
+    // name anywhere; judging names the two duellists and not the rest.
+    const { send } = mount();
+    send(frame);
+    expect(screen.getByTestId("roster-Аня")).toBeInTheDocument();
+    expect(screen.getByTestId("roster-Боря")).toBeInTheDocument();
+  });
+
+  it("names the winner when the match is over", () => {
+    // `winner` was in the frame all along and the console printed only
+    // «Игра окончена» — the operator read the result off the stage screen.
+    const { send } = mount();
+    send(hostFrame({ status: "finished", duel: null, players: ROSTER, winner: DEFENDER }));
+    expect(screen.getByTestId("winner")).toHaveTextContent("Боря");
   });
 
   it("shows a refusal the operator can read", () => {
