@@ -22,9 +22,10 @@ from budge.domain.events import (
     JudgementUndone,
     PassUsed,
 )
+from budge.domain.board import Cell, contested_splits
 from budge.domain.evolve import evolve
 from budge.domain.genesis import create_initial_state
-from budge.domain.ids import GroupId, ImageId
+from budge.domain.ids import GroupId, ImageId, PlayerId
 from budge.domain.state import MatchState
 from budge.services.ports import (
     CategoryBank,
@@ -143,10 +144,15 @@ class Materialiser:
         return await self._bank.draw_images(tx, defending.category, IMAGE_PACK_SIZE)
 
     async def _deal(self, state: MatchState, tx: Transaction) -> DealPlan:
-        """§3.4, in order: cells split evenly and at random, a distinct
-        category on every cell, each player's secret on one of their own
-        cells, and the ordinary categories drawn from the active library
-        without repeats.
+        """§3.4, in order: cells split evenly so that every player's cells
+        border only enemies, a distinct category on every cell, each
+        player's secret on a random one of their own cells, and the
+        ordinary categories drawn from the active library without repeats.
+
+        `contested_splits` is what makes the opening a real choice: with no
+        two cells of one player touching, every group on the board has an
+        attack available on move one. The split is drawn rather than fixed,
+        and so is which player gets which part of it.
 
         A re-deal is the host's shuffle button, so this must genuinely
         differ from run to run — the randomness is injected rather than
@@ -167,20 +173,18 @@ class Materialiser:
         secrets = dict(state.secrets)
         if not players or any(player not in secrets for player in players):
             return DealPlan(cells=())
-        cells = list(state.board.cells())
-        self._random.shuffle(cells)
+        shares = self._shares(state, players)
 
-        per_player = len(cells) // len(players)
         ordinary = await self._bank.draw_categories(
-            tx, len(cells) - len(players), exclude=frozenset(secrets.values())
+            tx, state.board.cell_count - len(players), exclude=frozenset(secrets.values())
         )
 
         dealt: list[DealtCell] = []
         pool = iter(ordinary)
-        for index, owner in enumerate(players):
-            owned = cells[index * per_player : (index + 1) * per_player]
+        for owner, owned in shares:
+            secret_at = self._random.randrange(len(owned))
             for position, cell in enumerate(owned):
-                is_secret = position == 0  # the shuffle already made this random
+                is_secret = position == secret_at
                 dealt.append(
                     DealtCell(
                         cell=cell,
@@ -191,6 +195,42 @@ class Materialiser:
                     )
                 )
         return DealPlan(cells=tuple(dealt))
+
+    def _shares(
+        self, state: MatchState, players: tuple[PlayerId, ...]
+    ) -> tuple[tuple[PlayerId, tuple[Cell, ...]], ...]:
+        """One part of the board per player, drawn at random.
+
+        Every board `CreateMatch` accepts — three cells a side at the
+        smallest, thirty-six at the largest, and divisible by the roster —
+        has at least one split whose parts only border each other, so the
+        fallback below is unreachable today. It is here because
+        `contested_splits` answers a geometric question and `MAX_CELLS` is
+        a tunable: widening the board limits without noticing this would
+        otherwise turn a deal into an empty plan and a `DEAL_UNBALANCED`
+        rejection in front of an audience. An even split with cells that
+        touch is a worse opening, not a broken match.
+        """
+        owners = list(players)
+        self._random.shuffle(owners)
+        splits = contested_splits(state.board, len(owners))
+        if splits:
+            return tuple(zip(owners, self._random.choice(splits), strict=True))
+
+        logger.warning(
+            "no contested split for a %dx%d board across %d players; "
+            "falling back to an unconstrained deal",
+            state.board.width,
+            state.board.height,
+            len(owners),
+        )
+        cells = list(state.board.cells())
+        self._random.shuffle(cells)
+        per_player = len(cells) // len(owners)
+        return tuple(
+            (owner, tuple(cells[index * per_player : (index + 1) * per_player]))
+            for index, owner in enumerate(owners)
+        )
 
 
 def _snapshot(state: MatchState) -> JournalEntry:

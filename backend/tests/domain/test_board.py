@@ -1,8 +1,11 @@
 import pytest
 
 from budge.domain.board import (
+    MAX_CELLS,
+    MIN_SIDE,
     BoardSize,
     Cell,
+    contested_splits,
     groups_are_adjacent,
     is_connected,
     orthogonal_neighbours,
@@ -75,3 +78,65 @@ def test_invalid_boards_are_rejected(
 )
 def test_default_boards_are_valid(width: int, height: int, players: int) -> None:
     validate_board(BoardSize(width=width, height=height), players)
+
+
+def _legal_boards() -> list[tuple[BoardSize, int]]:
+    """Every board/roster pair `validate_board` accepts."""
+    pairs = []
+    for width in range(MIN_SIDE, MAX_CELLS // MIN_SIDE + 1):
+        for height in range(MIN_SIDE, MAX_CELLS // MIN_SIDE + 1):
+            board = BoardSize(width=width, height=height)
+            if board.cell_count > MAX_CELLS:
+                continue
+            for players in (2, 3, 4):
+                if board.cell_count % players == 0:
+                    pairs.append((board, players))
+    return pairs
+
+
+@pytest.mark.parametrize(("board", "players"), _legal_boards())
+def test_every_legal_board_can_be_split_so_neighbours_are_always_enemies(
+    board: BoardSize, players: int
+) -> None:
+    """§3.4. If this fails for some board, `Materialiser._shares` falls back to
+    an unconstrained deal there rather than refusing to deal — but the opening
+    on that board stops being the one the rules describe, so the guarantee is
+    asserted over the whole space `validate_board` admits, not over the three
+    default boards."""
+    splits = contested_splits(board, players)
+    assert splits, f"no contested split for {board} across {players} players"
+    for split in splits:
+        assert len(split) == players
+        covered = [cell for part in split for cell in part]
+        assert sorted(covered) == sorted(board.cells())
+        assert {len(part) for part in split} == {board.cell_count // players}
+        for part in split:
+            owned = frozenset(part)
+            for cell in part:
+                touching = set(orthogonal_neighbours(cell, board)) & owned
+                assert not touching, f"{cell} touches its own side at {touching}"
+
+
+def test_a_split_leaves_every_cell_with_an_enemy_neighbour() -> None:
+    """The point of the rule: no group opens the match with nothing to attack."""
+    board = BoardSize(width=4, height=6)
+    for split in contested_splits(board, 4):
+        for part in split:
+            for cell in part:
+                assert orthogonal_neighbours(cell, board)
+
+
+def test_stripings_that_only_rename_the_parts_are_one_split() -> None:
+    """`(col + row) % 2` and its mirror describe the same checkerboard: a host
+    pressing «перераздать» on a two-player board must not be offered the same
+    cut twice as if it were two."""
+    assert len(contested_splits(BoardSize(width=3, height=4), 2)) == 1
+
+
+def test_a_board_that_does_not_divide_evenly_has_no_split() -> None:
+    assert contested_splits(BoardSize(width=3, height=5), 2) == ()
+
+
+def test_a_single_share_has_no_split() -> None:
+    """One player owning everything is all self-adjacency; there is nothing to cut."""
+    assert contested_splits(BoardSize(width=3, height=4), 1) == ()

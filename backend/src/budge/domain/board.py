@@ -63,6 +63,52 @@ def is_connected(cells: frozenset[Cell]) -> bool:
     return len(seen) == len(cells)
 
 
+def contested_splits(
+    board: BoardSize, shares: int
+) -> tuple[tuple[tuple[Cell, ...], ...], ...]:
+    """Every way to cut `board` into `shares` equal parts in which no cell
+    touches another cell of its own part (§3.4).
+
+    A player whose two cells sit side by side has spent an attack surface on
+    itself: the shared edge can never be a duel. Handing every player a part
+    that only ever borders enemies puts the whole board in play from move
+    one, which is what the opening is for.
+
+    The parts are the diagonal stripes of `(col_step * col + row_step * row)
+    % shares`. Both steps stay inside `1 .. shares - 1`, so a step is never a
+    multiple of `shares`: an orthogonal neighbour shifts the sum by exactly
+    one step and therefore always lands in a different part. Even parts are
+    not free, though -- a 6x6 board striped by `(col + row) % 4` runs 10/9/9/8
+    -- so each candidate is counted and the lopsided ones are dropped.
+
+    Distinct stripings are returned in full rather than one canonical
+    striping, because re-dealing is the host's shuffle button and a caller
+    that draws among them makes that button move something. Stripings that
+    differ only in which part is named first are the same cut of the board
+    and are collapsed to one.
+    """
+    if shares < 2:
+        return ()
+    per_share, remainder = divmod(board.cell_count, shares)
+    if remainder:
+        return ()
+    splits: list[tuple[tuple[Cell, ...], ...]] = []
+    seen: set[frozenset[frozenset[Cell]]] = set()
+    for col_step in range(1, shares):
+        for row_step in range(1, shares):
+            parts: list[list[Cell]] = [[] for _ in range(shares)]
+            for cell in board.cells():
+                parts[(col_step * cell.col + row_step * cell.row) % shares].append(cell)
+            if any(len(part) != per_share for part in parts):
+                continue
+            identity = frozenset(frozenset(part) for part in parts)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            splits.append(tuple(tuple(part) for part in parts))
+    return tuple(splits)
+
+
 def validate_board(board: BoardSize, player_count: int) -> None:
     if board.width < MIN_SIDE or board.height < MIN_SIDE:
         raise Rejected(RejectionReason.BOARD_INVALID)

@@ -32,7 +32,7 @@ from budge.domain.actions import (
     StartMatch,
     UndoLastJudgement,
 )
-from budge.domain.board import BoardSize
+from budge.domain.board import BoardSize, orthogonal_neighbours
 from budge.domain.context import DealPlan, DecisionContext
 from budge.domain.decide import decide
 from budge.domain.errors import Rejected, RejectionReason
@@ -503,6 +503,21 @@ async def test_a_deal_gives_every_player_an_equal_share(
     )
 
 
+async def test_a_deal_gives_every_player_only_enemies_for_neighbours(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """§3.4. Two cells of one player sharing an edge is an attack that can
+    never happen; the opening is meant to put every group in reach of a duel."""
+    recorded = build_rich_stream()
+    state, deal = await _deal_state_and_plan(sessions, recorded)
+    owner_of = {dealt.cell: dealt.owner for dealt in deal.cells}
+    for cell, owner in owner_of.items():
+        for neighbour in orthogonal_neighbours(cell, state.board):
+            assert owner_of[neighbour] != owner, (
+                f"{cell} and {neighbour} both start out held by {owner}"
+            )
+
+
 async def test_a_deal_puts_each_secret_on_a_cell_its_owner_holds(
     clean_db: None, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -556,24 +571,34 @@ async def test_a_library_too_small_to_deal_is_a_rejection_not_a_crash(
         await materialiser.build(state, DealBoard(), _tx())
 
 
-async def test_two_deals_from_the_same_state_differ(
+async def test_redealing_moves_the_board_around(
     clean_db: None, sessions: async_sessionmaker[AsyncSession]
 ) -> None:
     """«Раздача случайна и вразброс» (§3.4), and re-dealing is the host's
-    shuffle button. A deterministic deal would make that button a no-op."""
+    shuffle button. A deterministic deal would make that button a no-op.
+
+    Asserted over a run of deals rather than between two consecutive ones,
+    because §3.4's «соседи — только противники» bounds how many layouts a
+    board even has: this stream's 3x4 board across two players admits exactly
+    one cut — the checkerboard — so the only thing a re-deal can move is which
+    player holds which half. Two deals in a row landing the same way is then
+    a coin toss, not a failure; a run that never moves at all is the failure.
+    """
     recorded = build_rich_stream()
     state, _ = _setup_state_before(recorded, BoardDealt)
     materialiser = Materialiser(
         FakeClock(NOW), MatchRepository(sessions), FakeCategoryBank(), Random(0)
     )
 
-    first = (await materialiser.build(state, DealBoard(), _tx())).deal
-    second = (await materialiser.build(state, DealBoard(), _tx())).deal
-    assert first is not None and second is not None
-
     def layout(plan: DealPlan) -> tuple[tuple[object, object], ...]:
         return tuple(sorted((dealt.cell, dealt.owner) for dealt in plan.cells))
 
-    assert layout(first) != layout(second), (
-        "re-dealing from the same state must reshuffle, not repeat the same layout"
+    layouts = set()
+    for _ in range(8):
+        deal = (await materialiser.build(state, DealBoard(), _tx())).deal
+        assert deal is not None
+        layouts.add(layout(deal))
+
+    assert len(layouts) > 1, (
+        "re-dealing from the same state must reshuffle, not repeat one layout"
     )
