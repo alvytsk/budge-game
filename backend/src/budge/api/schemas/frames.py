@@ -208,6 +208,9 @@ class HostFrame(Frozen):
     # console greys out what is not here rather than sending an attack and
     # learning from the rejection.
     legal_attacks: dict[UUID, tuple[UUID, ...]]
+    # Whether this match is played with secrets at all. An empty `secrets`
+    # cannot say it: that is also a match whose secrets are yet to be assigned.
+    secrets_enabled: bool
     # Player id to the category id assigned as that player's secret (§2.3),
     # empty until the first `SecretAssigned`. Without it the setup screen's
     # picker was write-only: it posted the choice and was never told the

@@ -10,7 +10,8 @@
       "settings": {
         "base_seconds": 60,
         "bonus_cap_seconds": 15,
-        "pass_penalty_seconds": 3
+        "pass_penalty_seconds": 3,
+        "secrets_enabled": true
       },
       "player_count": 2
     }

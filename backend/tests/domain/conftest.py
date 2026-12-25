@@ -78,6 +78,23 @@ def build_setup_state(
     return state, players
 
 
+def build_secretless_setup_state(
+    player_count: int = 4,
+) -> tuple[MatchState, tuple[PlayerId, ...]]:
+    """A match created without secrets, with its whole roster added."""
+    board = BOARDS[player_count]
+    settings = MatchSettings(secrets_enabled=False)
+    state = create_initial_state(MatchId(uuid4()), board, settings)
+    state = apply(state, CreateMatch(board=board, settings=settings, player_count=player_count))
+    players = tuple(PlayerId(uuid4()) for _ in range(player_count))
+    for index, player_id in enumerate(players):
+        state = apply(
+            state,
+            AddPlayer(player_id=player_id, name=f"P{index + 1}", colour=COLOURS[index]),
+        )
+    return state, players
+
+
 @pytest.fixture
 def setup_state() -> tuple[MatchState, tuple[PlayerId, ...]]:
     return build_setup_state(4)

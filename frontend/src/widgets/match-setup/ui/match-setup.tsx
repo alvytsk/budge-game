@@ -16,7 +16,9 @@ export interface MatchSetupProps {
 export function MatchSetup({ frame, matchId }: MatchSetupProps) {
   const categories = useCategories();
   const cells = frame.board.width * frame.board.height;
-  const readiness = useReadiness(cells, frame.player_count);
+  // Readiness reserves one cell per player for a secret. Without secrets
+  // nothing is reserved: every cell needs an ordinary theme.
+  const readiness = useReadiness(cells, frame.secrets_enabled ? frame.player_count : 0);
   const addPlayer = useAddPlayer();
   const assignSecret = useAssignSecret();
   const deal = useDeal();
@@ -97,33 +99,35 @@ export function MatchSetup({ frame, matchId }: MatchSetupProps) {
             <span style={{ color: person.colour }} className="w-32 font-display text-xl">
               {person.name}
             </span>
-            <label className="flex items-center gap-2 text-sm text-stage-muted">
-              {`Секрет ${person.name}`}
-              {/* Controlled by the frame, not by the last click: the choice
-                  is the server's answer to `assign_secret`, and this used to
-                  be a `defaultValue=""` that a reload — or the second
-                  operator on the second machine — reset to «—» while the
-                  match held four assignments. */}
-              <select
-                aria-label={`Секрет ${person.name}`}
-                value={frame.secrets[person.id] ?? ""}
-                onChange={(event) =>
-                  void assignSecret
-                    .mutateAsync({ matchId, player_id: person.id, category: event.target.value })
-                    .then(note)
-                }
-                className="rounded bg-white/10 px-2 py-1 text-stage-ink"
-              >
-                <option value="" disabled>
-                  —
-                </option>
-                {optionsFor(frame.secrets[person.id] ?? null).map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.title}
+            {frame.secrets_enabled && (
+              <label className="flex items-center gap-2 text-sm text-stage-muted">
+                {`Секрет ${person.name}`}
+                {/* Controlled by the frame, not by the last click: the choice
+                    is the server's answer to `assign_secret`, and this used to
+                    be a `defaultValue=""` that a reload — or the second
+                    operator on the second machine — reset to «—» while the
+                    match held four assignments. */}
+                <select
+                  aria-label={`Секрет ${person.name}`}
+                  value={frame.secrets[person.id] ?? ""}
+                  onChange={(event) =>
+                    void assignSecret
+                      .mutateAsync({ matchId, player_id: person.id, category: event.target.value })
+                      .then(note)
+                  }
+                  className="rounded bg-white/10 px-2 py-1 text-stage-ink"
+                >
+                  <option value="" disabled>
+                    —
                   </option>
-                ))}
-              </select>
-            </label>
+                  {optionsFor(frame.secrets[person.id] ?? null).map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </li>
         ))}
       </ul>

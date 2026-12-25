@@ -164,8 +164,35 @@ describe("HomePage", () => {
     await userEvent.type(screen.getByLabelText("Игроков"), "4");
     await userEvent.click(screen.getByRole("button", { name: "Новая партия" }));
     await waitFor(() =>
-      expect(made).toEqual([{ board: { width: 5, height: 3 }, player_count: 4 }]),
+      expect(made).toEqual([
+        {
+          board: { width: 5, height: 3 },
+          player_count: 4,
+          settings: { secrets_enabled: true },
+        },
+      ]),
     );
+  });
+
+  it("creates a match without secrets when the box is unticked", async () => {
+    const made: unknown[] = [];
+    server.use(
+      listing([]),
+      http.post("/api/matches", async ({ request }) => {
+        made.push(await request.json());
+        return HttpResponse.json(
+          { outcome: "accepted", match_id: MATCH.id, stage_token: "tok" },
+          { status: 201 },
+        );
+      }),
+    );
+    renderWithQuery(<HomePage />);
+    const box = await screen.findByLabelText("Секретные темы");
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    await userEvent.click(screen.getByRole("button", { name: "Новая партия" }));
+    await waitFor(() => expect(made).toHaveLength(1));
+    expect(made[0]).toMatchObject({ settings: { secrets_enabled: false } });
   });
 
   it("will not offer a board side the rules forbid", () => {

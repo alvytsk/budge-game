@@ -19,7 +19,13 @@ from budge.domain.ids import CategoryId, MatchId, PlayerId
 from budge.domain.settings import MatchSettings
 from budge.domain.state import MatchState
 
-from .conftest import apply, build_dealt_state, build_setup_state, make_deal
+from .conftest import (
+    apply,
+    build_dealt_state,
+    build_secretless_setup_state,
+    build_setup_state,
+    make_deal,
+)
 
 
 def test_deal_covers_every_cell_exactly_once() -> None:
@@ -253,3 +259,25 @@ def test_deal_before_every_secret_is_assigned_is_rejected() -> None:
     with pytest.raises(Rejected) as excinfo:
         apply(state, DealBoard(), deal=DealPlan(cells=()))
     assert excinfo.value.reason is RejectionReason.SECRET_MISSING
+
+
+def _open_plan(state: MatchState, players: tuple[PlayerId, ...]) -> DealPlan:
+    """An even deal in which every cell carries an ordinary, revealed theme."""
+    plan = make_deal(state.board, players, {p: CategoryId(uuid4()) for p in players})
+    return DealPlan(cells=tuple(replace(dealt, revealed=True) for dealt in plan.cells))
+
+
+def test_a_match_without_secrets_deals_with_nothing_assigned() -> None:
+    state, players = build_secretless_setup_state()
+    dealt = apply(state, DealBoard(), deal=_open_plan(state, players))
+    assert len(dealt.groups) == state.board.cell_count
+    assert all(group.revealed for group in dealt.groups.values())
+
+
+def test_a_match_without_secrets_refuses_a_hidden_cell() -> None:
+    state, players = build_secretless_setup_state()
+    cells = list(_open_plan(state, players).cells)
+    cells[0] = replace(cells[0], revealed=False)
+    with pytest.raises(Rejected) as excinfo:
+        apply(state, DealBoard(), deal=DealPlan(cells=tuple(cells)))
+    assert excinfo.value.reason is RejectionReason.DEAL_CATEGORY_NOT_REVEALED

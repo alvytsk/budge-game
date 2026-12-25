@@ -150,6 +150,7 @@ export interface HostFrame {
   last_event_types: string[];
   resolution: ResolutionFrame | null;
   legal_attacks: Record<string, string[]>;
+  secrets_enabled: boolean;
   secrets: Record<string, string>;
 }
 
@@ -264,6 +265,7 @@ export interface SettingsBody {
   base_seconds?: number;
   bonus_cap_seconds?: number;
   pass_penalty_seconds?: number;
+  secrets_enabled?: boolean;
 }
 
 export interface SnapshotBody {

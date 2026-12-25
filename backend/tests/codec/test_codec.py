@@ -18,7 +18,7 @@ from budge.db.errors import (
     UnknownSchemaVersion,
 )
 from budge.domain.board import Cell
-from budge.domain.events import DuelResolved, DuelStarted, Event
+from budge.domain.events import DuelResolved, DuelStarted, Event, MatchCreated
 from support import streams
 from support.streams import build_rich_stream, deterministic_uuid4
 
@@ -192,3 +192,18 @@ def test_the_codec_refuses_a_container_it_does_not_understand() -> None:
 
     with pytest.raises(TypeError):
         normalize_utc(WithAList([datetime(2026, 8, 22, 12, 0, tzinfo=UTC)]))
+
+
+def test_a_match_recorded_before_the_setting_existed_still_has_secrets() -> None:
+    """Every match already in the log was played with secrets, and its
+    `match.created` payload says nothing about them.
+
+    Kills on: a default of False, or a field with no default at all."""
+    settings = {"base_seconds": 60, "bonus_cap_seconds": 15, "pass_penalty_seconds": 3}
+    event = decode(
+        "match.created",
+        1,
+        {"board": {"width": 3, "height": 4}, "settings": settings, "player_count": 2},
+    )
+    assert isinstance(event, MatchCreated)
+    assert event.settings.secrets_enabled is True

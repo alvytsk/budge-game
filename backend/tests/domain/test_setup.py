@@ -9,7 +9,7 @@ from budge.domain.errors import Rejected, RejectionReason
 from budge.domain.ids import CategoryId, PlayerId
 from budge.domain.state import MatchState
 
-from .conftest import BASE_TIME, apply, build_setup_state
+from .conftest import BASE_TIME, apply, build_secretless_setup_state, build_setup_state
 
 
 def test_adding_a_player_records_name_and_colour(created_state: MatchState) -> None:
@@ -162,3 +162,10 @@ def test_setup_builder_produces_a_complete_setup() -> None:
     state, players = build_setup_state(4)
     assert len(state.players) == 4
     assert set(state.secrets) == set(players)
+
+
+def test_a_match_without_secrets_refuses_an_assignment() -> None:
+    state, players = build_secretless_setup_state()
+    with pytest.raises(Rejected) as excinfo:
+        apply(state, AssignSecret(player_id=players[0], category=CategoryId(uuid4())))
+    assert excinfo.value.reason is RejectionReason.SECRETS_DISABLED

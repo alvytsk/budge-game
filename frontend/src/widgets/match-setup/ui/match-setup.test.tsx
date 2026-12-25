@@ -228,6 +228,31 @@ describe("MatchSetup", () => {
     expect(asked[0]).toContain("players=4");
   });
 
+  it("asks for no secrets, and for a theme per cell, in a match without them", async () => {
+    // Kills on: asking readiness about the roster — it would demand
+    // secret themes nobody needs, and undercount the ordinary ones.
+    stock();
+    server.use(
+      http.get("/api/library/readiness", ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        return HttpResponse.json({
+          cells: Number(query.get("cells")),
+          players: Number(query.get("players")),
+          threshold: 5,
+          ordinary_available: 7,
+          secrets_available: 0,
+          thin: [],
+          ready: false,
+        });
+      }),
+    );
+    renderWithQuery(<MatchSetup frame={hostFrame({ secrets_enabled: false })} matchId={MATCH} />);
+    expect(await screen.findByText(/обычных тем 7 из 9/i)).toBeInTheDocument();
+    expect(screen.queryByText(/секретных тем/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Аня")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Секрет Аня")).not.toBeInTheDocument();
+  });
+
   it("says the readiness check failed rather than going quiet", async () => {
     // Minor 5: `missing` falls back to `[]` while the query is still
     // loading, and a failed request looks identical to that fallback
