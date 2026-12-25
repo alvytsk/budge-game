@@ -1,4 +1,11 @@
 import type { ReadinessBody } from "@/shared/api";
+import { plural } from "@/shared/lib/plural";
+
+/** «в 1 теме», «в 2 темах». The prepositional plural is one form in
+ * Russian, so the second and third forms are the same word. */
+function themes(count: number): string {
+  return `${count} ${plural(count, "теме", "темах", "темах")}`;
+}
 
 /** §D: there are three reasons, they are independent, and every one that
  * holds gets named.
@@ -15,10 +22,14 @@ export function shortfallOf(readiness: ReadinessBody): string[] {
     missing.push(`секретных тем ${readiness.secrets_available} из ${readiness.players}`);
   }
   if (readiness.thin.length > 0) {
-    // A dash, not a colon: both call sites prefix this list with
-    // "Не хватает: " / "не хватает: ", and a second colon inside one item
-    // reads as a nested list ("Не хватает: мало картинок: Тайна").
-    missing.push(`мало картинок — ${readiness.thin.map((row) => row.title).join(", ")}`);
+    // A count, not the names. The threshold is 40 against a demo that
+    // seeds three pictures a theme, so «мало картинок» is the ordinary
+    // state of a young library, and naming every theme turned the line
+    // into sixteen titles on the setup screen — unreadable at exactly the
+    // moment the operator is looking for the two reasons above it, which
+    // are the ones that actually stop a deal. Which themes is a question
+    // the library screen answers, in the list where they can be fixed.
+    missing.push(`мало картинок в ${themes(readiness.thin.length)} (порог ${readiness.threshold})`);
   }
   return missing;
 }

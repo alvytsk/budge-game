@@ -24,6 +24,24 @@ describe("DuelView", () => {
     expect(screen.queryByRole("presentation")).toBeNull();
   });
 
+  it("shows nothing for a picture the library could not resolve", () => {
+    // `null` in the pack, kept in place so `index` still lines up. Kills
+    // on: passing it to `mediaUrl`, which puts `/api/media/null` on the
+    // projector as a broken image.
+    const d = duel({ image_order: [null, B], index: 0 });
+    render(<DuelView frame={stageFrame()} duel={d} now={() => anchor} />);
+    expect(screen.queryByRole("presentation")).toBeNull();
+  });
+
+  it("still shows the next picture after a hole in the pack", () => {
+    // The reason the hole is kept rather than dropped: `index` counts into
+    // this tuple, and a shorter one would show the wrong picture for the
+    // rest of the duel.
+    const d = duel({ image_order: [null, B], index: 1 });
+    render(<DuelView frame={stageFrame()} duel={d} now={() => anchor} />);
+    expect(screen.getByRole("presentation")).toHaveAttribute("src", `/api/media/${B}`);
+  });
+
   it("carries no answer text anywhere in the DOM", () => {
     // §7.1 and R8, at the last rung: `StageDuelFrame` has no answer field,
     // and this asserts nothing reconstructs one.

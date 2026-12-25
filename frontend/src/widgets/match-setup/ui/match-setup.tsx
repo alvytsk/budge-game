@@ -11,10 +11,9 @@ const COLOURS = ["#e4572e", "#2e86e4", "#3fb950", "#d4a017", "#a371f7", "#e45ea0
 export interface MatchSetupProps {
   frame: HostFrame;
   matchId: string;
-  stageToken: string;
 }
 
-export function MatchSetup({ frame, matchId, stageToken }: MatchSetupProps) {
+export function MatchSetup({ frame, matchId }: MatchSetupProps) {
   const categories = useCategories();
   const cells = frame.board.width * frame.board.height;
   const readiness = useReadiness(cells, frame.player_count);
@@ -29,16 +28,26 @@ export function MatchSetup({ frame, matchId, stageToken }: MatchSetupProps) {
   const secrets = categories.data?.filter((row) => row.is_secret && row.is_active) ?? [];
   const missing = readiness.data ? shortfallOf(readiness.data) : [];
 
+  /** What the picker should show for one player, including the awkward case.
+   *
+   * A category can be made secret-no-more, or deactivated, after it was
+   * assigned — the assignment survives in the match, and the option list
+   * above no longer contains it. A `<select>` whose value matches no option
+   * shows the first one, so the operator would read somebody else's theme.
+   * The category is still in `categories`, so it can be named; if even that
+   * fails, the id is worse than a title and far better than a wrong title. */
+  function optionsFor(assigned: string | null) {
+    if (assigned === null || secrets.some((row) => row.id === assigned)) return secrets;
+    const known = categories.data?.find((row) => row.id === assigned);
+    return [...secrets, { id: assigned, title: known?.title ?? assigned }];
+  }
+
   function note(result: OutcomeBody) {
     setRefusal(result.outcome === "accepted" ? null : result);
   }
 
   return (
     <section className="flex flex-col gap-8 p-8">
-      <p className="rounded-lg bg-white/5 p-3 font-mono text-sm text-stage-muted">
-        {`Экран сцены: ${window.location.origin}/stage/${stageToken}`}
-      </p>
-
       {readiness.isError ? (
         // §D's whole point is naming a reason instead of a mute screen —
         // a failed request is a reason too, and treating it like a still-
@@ -90,9 +99,14 @@ export function MatchSetup({ frame, matchId, stageToken }: MatchSetupProps) {
             </span>
             <label className="flex items-center gap-2 text-sm text-stage-muted">
               {`Секрет ${person.name}`}
+              {/* Controlled by the frame, not by the last click: the choice
+                  is the server's answer to `assign_secret`, and this used to
+                  be a `defaultValue=""` that a reload — or the second
+                  operator on the second machine — reset to «—» while the
+                  match held four assignments. */}
               <select
                 aria-label={`Секрет ${person.name}`}
-                defaultValue=""
+                value={frame.secrets[person.id] ?? ""}
                 onChange={(event) =>
                   void assignSecret
                     .mutateAsync({ matchId, player_id: person.id, category: event.target.value })
@@ -103,7 +117,7 @@ export function MatchSetup({ frame, matchId, stageToken }: MatchSetupProps) {
                 <option value="" disabled>
                   —
                 </option>
-                {secrets.map((category) => (
+                {optionsFor(frame.secrets[person.id] ?? null).map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.title}
                   </option>

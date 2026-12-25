@@ -16,20 +16,22 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from budge.api.content import CachingContentDirectory
 from budge.db.errors import MatchNotFound
-from budge.db.models import Match, MatchPlayer
+from budge.db.codec.registry import WIRE_NAMES
+from budge.db.models import Match, MatchEventRow, MatchPlayer
 from budge.domain.actions import Command, CreateMatch
 from budge.domain.board import BoardSize
 from budge.domain.context import DecisionContext
 from budge.domain.decide import decide
 from budge.domain.errors import Rejected as DomainRejected
-from budge.domain.events import MatchCreated
+from budge.domain.events import DuelResolved, MatchCreated
 from budge.domain.genesis import create_initial_state
 from budge.domain.ids import MatchId
 from budge.domain.settings import MatchSettings
@@ -41,16 +43,40 @@ from budge.services.ports import Clock, ContentDirectory, MatchRepositoryPort
 
 logger = logging.getLogger(__name__)
 
+# The wire name, from the registry rather than retyped: plan 2 made these
+# strings the stored contract, and a literal here would be a second copy
+# that a rename would leave silently counting nothing.
+_DUEL_RESOLVED = WIRE_NAMES[DuelResolved]
+
 
 @dataclass(frozen=True, slots=True)
 class MatchSummary:
-    """One row of §5.2's read model, as `GET /api/matches` returns it."""
+    """One row of §5.2's read model, as `GET /api/matches` returns it.
+
+    §5.2 names «идентификатор, статус, игроки, время создания, победитель».
+    The three beyond that list — the board, the roster size and the pair of
+    times — are what turns a row of statuses into something an operator can
+    tell two matches apart by, which is the whole reason the screen exists.
+    """
 
     id: MatchId
     status: str
     winner_id: str | None
     last_seq: int
-    players: tuple[tuple[str, str, bool], ...]
+    players: tuple[tuple[str, str, str, bool], ...]
+    board: tuple[int, int]
+    player_count: int
+    created_at: datetime
+    # The last event this match ever recorded, and how many duels it has
+    # resolved. Both come from one grouped query over `match_events` rather
+    # than from a column, because a column would have to be maintained on
+    # every judgement for a screen nobody is looking at during a duel.
+    #
+    # `None` for a match whose only event is its genesis — there is no
+    # activity to report, and `created_at` already says when that was.
+    last_event_at: datetime | None
+    duels: int
+    archived: bool
 
 
 class MatchLifecycle:
@@ -127,27 +153,60 @@ class MatchLifecycle:
             raise MatchNotFound(match_id)
         return runtime.state
 
-    async def summaries(self) -> tuple[MatchSummary, ...]:
+    async def summaries(self, *, archived: bool = False) -> tuple[MatchSummary, ...]:
         """Ruling 14: §5.2's projection tables, finally read by something.
 
         A list endpoint that folded every log instead would make the read
         model dead code with tests — and would read every event of every
         match ever played to render one admin screen.
+
+        The activity figures are the one thing not in the read model, and
+        they are an aggregate, not a fold: three numbers per match, grouped
+        in the database, with no event ever decoded. That is a different
+        cost from replaying a log, and it buys the row the only two facts
+        that say whether a match was actually played or created and
+        abandoned.
+
+        `archived` selects which half of the list to return, never both:
+        the archive is a place things are put away to, and a list that
+        mixed them would make putting one away look like it had failed.
         """
         async with self._sessions() as session:
             matches = (
-                (await session.execute(select(Match).order_by(Match.created_at.desc())))
+                (
+                    await session.execute(
+                        select(Match)
+                        .where(
+                            Match.archived_at.is_not(None)
+                            if archived
+                            else Match.archived_at.is_(None)
+                        )
+                        .order_by(Match.created_at.desc())
+                    )
+                )
                 .scalars()
                 .all()
             )
             players = (
                 (await session.execute(select(MatchPlayer))).scalars().all()
             )
-        by_match: dict[MatchId, list[tuple[str, str, bool]]] = {}
+            activity = (
+                await session.execute(
+                    select(
+                        MatchEventRow.match_id,
+                        func.max(MatchEventRow.occurred_at),
+                        func.count().filter(MatchEventRow.type == _DUEL_RESOLVED),
+                    ).group_by(MatchEventRow.match_id)
+                )
+            ).all()
+        by_match: dict[MatchId, list[tuple[str, str, str, bool]]] = {}
         for player in players:
             by_match.setdefault(MatchId(player.match_id), []).append(
-                (player.name, player.colour, player.eliminated)
+                (str(player.player_id), player.name, player.colour, player.eliminated)
             )
+        seen: dict[MatchId, tuple[datetime | None, int]] = {
+            MatchId(match_id): (last_at, duels) for match_id, last_at, duels in activity
+        }
         return tuple(
             MatchSummary(
                 id=MatchId(match.id),
@@ -155,9 +214,31 @@ class MatchLifecycle:
                 winner_id=str(match.winner_id) if match.winner_id is not None else None,
                 last_seq=match.last_seq,
                 players=tuple(by_match.get(MatchId(match.id), ())),
+                board=(match.board_width, match.board_height),
+                player_count=match.player_count,
+                created_at=match.created_at,
+                last_event_at=seen.get(MatchId(match.id), (None, 0))[0],
+                duels=seen.get(MatchId(match.id), (None, 0))[1],
+                archived=match.archived_at is not None,
             )
             for match in matches
         )
+
+    async def set_archived(self, match_id: MatchId, *, archived: bool) -> None:
+        """Put a match away, or take it back out. §5.3's «удаляется только
+        мягко» is the library's rule, and the reason is the same one here:
+        the log is the record of an edition that was actually played, and a
+        misclick on the list should not be able to end it.
+
+        Not a command, so not the gateway: no event implies this, `decide`
+        has no opinion about it, and a live match goes on running while it
+        is archived — the row is hidden from one screen, nothing more.
+        """
+        async with self._sessions() as session, session.begin():
+            row = await session.get(Match, match_id)
+            if row is None:
+                raise MatchNotFound(match_id)
+            row.archived_at = self._clock.now() if archived else None
 
 
 class CommandGateway:

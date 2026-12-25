@@ -464,11 +464,15 @@ async def test_a_retry_that_legitimately_decides_differently_is_accepted() -> No
     if the two attempts happened to decide identically. `Materialiser`'s
     `Random` is shared and mutated across `build` calls, so the second
     attempt's shuffle is expected to diverge from the first's -- this
-    records both deals and checks the divergence directly, comparing only
-    each cell's owner (the property "the host's shuffle button" is about),
-    since group_id and category are always fresh per call regardless of
-    whether the shuffle itself changed and would make the comparison true
-    for the wrong reason.
+    records both deals and checks the divergence directly, comparing what
+    the shuffle actually decides: who holds which cell, and which of their
+    own cells each player's secret went to. group_id and the ordinary
+    categories are freshly drawn on every call regardless of whether the
+    shuffle moved at all, so comparing those would make the assertion true
+    for the wrong reason. The secret's cell is in the comparison because
+    §3.4 leaves few owner layouts to choose from -- this two-player board
+    admits exactly one cut of the cells, the checkerboard -- so ownership
+    alone is close to a coin toss between two attempts.
     """
 
     class _RecordingMaterialiser(Materialiser):
@@ -489,8 +493,11 @@ async def test_a_retry_that_legitimately_decides_differently_is_accepted() -> No
             self.deals.append(ctx.deal)
             return ctx
 
-    def layout(plan: DealPlan) -> tuple[tuple[object, object], ...]:
-        return tuple(sorted((dealt.cell, dealt.owner) for dealt in plan.cells))
+    def layout(plan: DealPlan) -> tuple[object, ...]:
+        held = tuple(sorted((dealt.cell, dealt.owner) for dealt in plan.cells))
+        # An unrevealed cell is a secret's cell (§3.4).
+        secrets = tuple(sorted(d.cell for d in plan.cells if not d.revealed))
+        return (held, secrets)
 
     materialiser = _RecordingMaterialiser()
     uow = _FlakyBodyUoW("40001", fails=1)

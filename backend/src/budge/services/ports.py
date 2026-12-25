@@ -182,6 +182,24 @@ class ContentDirectory(Protocol):
         self, *, categories: frozenset[CategoryId], images: frozenset[ImageId]
     ) -> ContentDescription: ...
 
+    async def digests(self, *, images: frozenset[ImageId]) -> Mapping[ImageId, str]:
+        """Where the bytes of each picture live: `images.media_sha256`, the
+        address `/api/media/{digest}` answers to.
+
+        A second method rather than another field on `ContentDescription`,
+        and this is the reason: the stage projection must be able to ask
+        where a picture is *without* an image answer entering its scope.
+        Ruling 1 in `api/projection.py` makes «the stage never asks» a
+        structural property rather than a filter on the way out, and
+        widening `describe` to carry digests would have forced the stage to
+        pass `images=...` — putting sixty answers one attribute access away
+        from the frame the room reads.
+
+        An id the library cannot resolve is absent from the mapping, under
+        `ContentDescription`'s rule above and for its reasons.
+        """
+        ...
+
 
 class MediaUnavailable(Exception):
     """The object store could not be reached.

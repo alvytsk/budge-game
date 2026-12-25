@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import { hostFrame } from "../../../../testing/host-frames";
+import { ATTACKER, hostFrame } from "../../../../testing/host-frames";
 import { renderWithQuery } from "../../../../testing/query";
 import { server } from "../../../../testing/server";
 import { MatchSetup } from "./match-setup";
@@ -49,12 +49,6 @@ function stock() {
 }
 
 describe("MatchSetup", () => {
-  it("shows the stage link the operator has to open on the projector", () => {
-    stock();
-    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} stageToken="tok-123" />);
-    expect(screen.getByText(/\/stage\/tok-123/)).toBeInTheDocument();
-  });
-
   it("adds a player with the name that was typed and a colour of its own", async () => {
     const sent: { name: string; colour: string }[] = [];
     stock();
@@ -64,9 +58,7 @@ describe("MatchSetup", () => {
         return HttpResponse.json({ outcome: "accepted" });
       }),
     );
-    renderWithQuery(
-      <MatchSetup frame={hostFrame({ players: [] })} matchId={MATCH} stageToken="t" />,
-    );
+    renderWithQuery(<MatchSetup frame={hostFrame({ players: [] })} matchId={MATCH} />);
     await userEvent.type(screen.getByLabelText("Имя"), "Аня");
     await userEvent.click(screen.getByRole("button", { name: "Добавить игрока" }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -79,7 +71,7 @@ describe("MatchSetup", () => {
     // Kills on: listing every category — the operator would assign an
     // ordinary theme and the deal would behave in a way nothing explains.
     stock();
-    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} stageToken="t" />);
+    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} />);
     // The picker renders before the categories query lands, so wait for
     // an option from the response rather than reading an empty select.
     await screen.findAllByRole("option", { name: "Тайна" });
@@ -89,11 +81,41 @@ describe("MatchSetup", () => {
     expect(options).not.toContain("Кино");
   });
 
-  it("labels the button «Раздать» before a board exists", async () => {
+  it("shows the secret the match already holds for a player", async () => {
+    // The picker used to be write-only: it posted the choice and was never
+    // told the server kept it, so a reload read «—» over four assignments
+    // and the operator assigned them all again.
     stock();
     renderWithQuery(
-      <MatchSetup frame={hostFrame({ groups: [] })} matchId={MATCH} stageToken="t" />,
+      <MatchSetup frame={hostFrame({ secrets: { [ATTACKER]: "s1" } })} matchId={MATCH} />,
     );
+    await screen.findAllByRole("option", { name: "Тайна" });
+    expect(screen.getByLabelText("Секрет Аня")).toHaveValue("s1");
+    // The other player has none yet, and «—» is the honest answer for that.
+    expect(screen.getByLabelText("Секрет Борис")).toHaveValue("");
+  });
+
+  it("names a secret whose category has since left the secret pool", async () => {
+    // A category can be deactivated, or made ordinary, after it was
+    // assigned — the assignment survives in the match. Kills on: leaving
+    // the value matching no option, which a `<select>` renders as its first
+    // one, so the operator would read somebody else's theme as this
+    // player's secret.
+    stock();
+    renderWithQuery(
+      <MatchSetup frame={hostFrame({ secrets: { [ATTACKER]: "c1" } })} matchId={MATCH} />,
+    );
+    await screen.findAllByRole("option", { name: "Тайна" });
+    const picker = screen.getByLabelText("Секрет Аня");
+    expect(picker).toHaveValue("c1");
+    expect(Array.from(picker.querySelectorAll("option")).map((n) => n.textContent)).toContain(
+      "Кино",
+    );
+  });
+
+  it("labels the button «Раздать» before a board exists", async () => {
+    stock();
+    renderWithQuery(<MatchSetup frame={hostFrame({ groups: [] })} matchId={MATCH} />);
     expect(screen.getByRole("button", { name: "Раздать" })).toBeEnabled();
   });
 
@@ -101,7 +123,7 @@ describe("MatchSetup", () => {
     // §3.4. Kills on: disabling or removing it after the first deal — the
     // operator's whole recovery from a bad board is pressing it again.
     stock();
-    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} stageToken="t" />);
+    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} />);
     expect(screen.getByRole("button", { name: "Перераздать" })).toBeEnabled();
   });
 
@@ -113,7 +135,7 @@ describe("MatchSetup", () => {
         HttpResponse.json({ outcome: "rejected", reason: "content_unavailable" }, { status: 409 }),
       ),
     );
-    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} stageToken="t" />);
+    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} />);
     await userEvent.click(screen.getByRole("button", { name: "Перераздать" }));
     expect(await screen.findByText(/content_unavailable/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Перераздать" })).toBeEnabled();
@@ -142,7 +164,6 @@ describe("MatchSetup", () => {
       <MatchSetup
         frame={hostFrame({ status: "setup", players: [], player_count: 3 })}
         matchId={MATCH}
-        stageToken="t"
       />,
     );
     // §B: `ordinaryNeeded` is `cells - players` (9 - 3 = 6), not `cells`.
@@ -172,9 +193,7 @@ describe("MatchSetup", () => {
         }),
       ),
     );
-    renderWithQuery(
-      <MatchSetup frame={hostFrame({ player_count: 2 })} matchId={MATCH} stageToken="t" />,
-    );
+    renderWithQuery(<MatchSetup frame={hostFrame({ player_count: 2 })} matchId={MATCH} />);
     // The default frame has two players, each with its own picker, so two
     // "Тайна" options render — one per select.
     await screen.findAllByRole("option", { name: "Тайна" });
@@ -202,7 +221,6 @@ describe("MatchSetup", () => {
       <MatchSetup
         frame={hostFrame({ board: { width: 4, height: 3 }, players: [], player_count: 4 })}
         matchId={MATCH}
-        stageToken="t"
       />,
     );
     await waitFor(() => expect(asked).not.toHaveLength(0));
@@ -218,7 +236,7 @@ describe("MatchSetup", () => {
     // Kills on: treating `readiness.isError` like the loading state.
     stock();
     server.use(http.get("/api/library/readiness", () => new HttpResponse(null, { status: 500 })));
-    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} stageToken="t" />);
+    renderWithQuery(<MatchSetup frame={hostFrame()} matchId={MATCH} />);
     expect(await screen.findByText(/не удалось проверить/i)).toBeInTheDocument();
   });
 });

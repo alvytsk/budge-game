@@ -161,3 +161,62 @@ async def test_a_request_for_only_categories_does_not_query_images(
     )
 
     assert described.image_answers == {}
+
+
+async def test_it_hands_back_the_digest_of_the_images_it_was_asked_about(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """The column the two projections turn into `<img src>`.
+
+    Kills on: returning the row id, which is what both frames carried
+    until this method existed — `/api/media/{digest}` matches
+    `^[0-9a-f]{64}$` and 404s a UUID, so every picture of every duel went
+    missing on both surfaces at once."""
+    _library, _category, image = await a_category_with_an_image(sessions)
+
+    found = await DatabaseContentDirectory(sessions).digests(images=frozenset({image}))
+
+    assert found == {image: A_DIGEST}
+
+
+async def test_a_digest_for_an_id_nobody_stored_is_absent(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """`ContentDescription`'s rule, which `digests` shares: a missing key,
+    never a placeholder."""
+    found = await DatabaseContentDirectory(sessions).digests(
+        images=frozenset({ImageId(uuid4())})
+    )
+
+    assert found == {}
+
+
+async def test_it_hands_back_the_digest_of_an_inactive_image(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """Same reason `describe` still answers for one: the picture is on the
+    projector because the pack was drawn into `AttackDeclared`, and a
+    deactivation two minutes ago must not blank it in front of the room."""
+    library, _category, image = await a_category_with_an_image(sessions)
+    await library.set_image_active(image, is_active=False)
+
+    found = await DatabaseContentDirectory(sessions).digests(images=frozenset({image}))
+
+    assert found == {image: A_DIGEST}
+
+
+async def test_an_empty_digest_request_touches_the_database_not_at_all(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """Every frame outside a duel asks for an empty pack.
+
+    Kills on: `SELECT … WHERE id IN ()` on every idle frame."""
+
+    def refuse() -> AsyncSession:
+        raise AssertionError("an empty request must not open a session")
+
+    found = await DatabaseContentDirectory(refuse).digests(  # type: ignore[arg-type]
+        images=frozenset()
+    )
+
+    assert found == {}

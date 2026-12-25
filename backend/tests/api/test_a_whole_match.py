@@ -246,6 +246,17 @@ async def test_a_match_can_be_played_from_an_empty_database(
             # can preload it while the operator explains the category.
             assert len(declared_stage["duel"]["image_order"]) == 3
             assert declared_stage["duel"]["image_order"] == declared_host["duel"]["image_order"]
+            # The seam this test exists for, and the one it used to walk
+            # straight past: a frame whose pack the room cannot fetch is a
+            # duel with no pictures on the projector. `image_order` carried
+            # `images.id` for a while, and `/api/media/{digest}` matches
+            # `^[0-9a-f]{64}$` — so every assertion above passed while every
+            # picture 404'd, on both surfaces at once.
+            for entry in declared_stage["duel"]["image_order"]:
+                assert entry is not None
+                fetched = await client.get(f"/api/media/{entry}")
+                assert fetched.status_code == 200, f"{entry}: {fetched.text}"
+                assert fetched.content.startswith(b"\x89PNG")
             assert declared_host["duel"]["current_answer"].startswith("ОТВЕТ-")
             assert not [s for s in every_string(declared_stage) if s.startswith("ОТВЕТ-")]
 

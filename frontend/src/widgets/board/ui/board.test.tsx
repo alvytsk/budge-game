@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { inkOn } from "@/entities/match";
 import type { StageGroupFrame } from "@/shared/api";
-import { ATTACKER, cells, DEFENDER, group, stageFrame } from "../../../../testing/frames";
+import { ATTACKER, cells, DEFENDER, group, player, stageFrame } from "../../../../testing/frames";
 import { Board } from "./board";
 
 describe("Board", () => {
@@ -43,6 +44,48 @@ describe("Board", () => {
     });
     const { container } = render(<Board frame={frame} />);
     expect(container.querySelector('[data-hatched="true"]')).not.toBeNull();
+  });
+
+  it("hatches a secret without shading it down", () => {
+    // The hatch laid a 35% black wash under its lines, and from the hall
+    // that is the console's greyed-out «сюда нельзя»: the secrets read as
+    // cells out of play rather than as themes not yet shown. §9.1 asks for
+    // штриховка, not for a dimmer. Kills on: any opaque fill inside the
+    // pattern, which is what darkens the owner's colour.
+    const frame = stageFrame({
+      groups: [group({ id: "g2", category: { kind: "hidden" }, revealed: false })],
+    });
+    const { container } = render(<Board frame={frame} />);
+    const pattern = container.querySelector("pattern");
+    expect(pattern).not.toBeNull();
+    expect(pattern?.querySelector("rect")).toBeNull();
+    // In the ink the label is written in, so a light colour hatches dark:
+    // one white-lines-only pattern would vanish on a pale player.
+    expect(pattern?.querySelector("line")).toHaveAttribute("stroke", inkOn("#e4572e"));
+  });
+
+  it("gives each secret its own hatch, in its own owner's ink", () => {
+    // Kills on: one shared pattern id, which would hand every secret on
+    // the board the first owner's ink — invisible on a player whose colour
+    // is the other side of the luminance line.
+    const frame = stageFrame({
+      players: [player(), player({ id: DEFENDER, name: "Борис", colour: "#f4d35e" })],
+      groups: [
+        group({ id: "g1", category: { kind: "hidden" }, revealed: false }),
+        group({
+          id: "g2",
+          owner: DEFENDER,
+          cells: cells([1, 0]),
+          category: { kind: "hidden" },
+          revealed: false,
+        }),
+      ],
+    });
+    const { container } = render(<Board frame={frame} />);
+    const strokes = Array.from(container.querySelectorAll("pattern line")).map((line) =>
+      line.getAttribute("stroke"),
+    );
+    expect(strokes).toEqual([inkOn("#e4572e"), inkOn("#f4d35e")]);
   });
 
   it("fills each group with its owner's colour", () => {

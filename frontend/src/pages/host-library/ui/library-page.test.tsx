@@ -69,8 +69,30 @@ describe("LibraryPage", () => {
     renderWithQuery(<LibraryPage />);
     await screen.findByText("Кино");
     expect(screen.getByTestId("readiness")).toHaveAttribute("data-ready", "false");
-    expect(screen.getByTestId("readiness")).toHaveTextContent("Тайна");
+    expect(screen.getByTestId("readiness")).toHaveTextContent("мало картинок в 1 теме (порог 5)");
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("marks the thin themes in the list rather than listing them in the badge", async () => {
+    // The badge counts, the list points. `seed-demo` stocks three pictures
+    // a theme against a threshold of forty, so every demo theme is thin
+    // and the badge used to print all sixteen titles in one line — on the
+    // setup screen too, above the two reasons that actually stop a deal.
+    stock({ ...READY, thin: [{ id: "b", title: "Тайна", active_image_count: 3 }] });
+    renderWithQuery(<LibraryPage />);
+    await screen.findByText("Кино");
+    expect(screen.getByTestId("count-b")).toHaveAttribute("data-thin", "true");
+    expect(screen.getByTestId("count-a")).toHaveAttribute("data-thin", "false");
+    expect(screen.getByTestId("readiness")).not.toHaveTextContent("Тайна");
+  });
+
+  it("offers a way back to the match list", async () => {
+    // The library is reached from the match list and used to be a dead
+    // end: the host header held «Выйти» and nothing else, so the only way
+    // out of here was the browser's own back button.
+    stock();
+    renderWithQuery(<LibraryPage />);
+    expect(await screen.findByRole("link", { name: "Партии" })).toHaveAttribute("href", "/host");
   });
 
   it("opens a category for editing when it is picked", async () => {

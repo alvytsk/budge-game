@@ -14,7 +14,14 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio(loop_scope="session")
 
 
 async def _a_match(sessions: async_sessionmaker[AsyncSession], **overrides: object) -> Match:
-    match = Match(id=uuid4(), status=MatchStatus.SETUP.value, last_seq=1)
+    match = Match(
+        id=uuid4(),
+        status=MatchStatus.SETUP.value,
+        last_seq=1,
+        board_width=4,
+        board_height=3,
+        player_count=3,
+    )
     for key, value in overrides.items():
         setattr(match, key, value)
     async with sessions() as session, session.begin():

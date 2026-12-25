@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from budge.db.models import Match, MatchPlayer
 from budge.domain.events import (
     Event,
+    MatchCreated,
     MatchReset,
     MatchStarted,
     MatchWon,
@@ -36,6 +37,20 @@ async def apply_events(
     has no opinion about."""
     for event in events:
         match event:
+            case MatchCreated():
+                # Only a rebuild ever reaches this: creation writes the row
+                # and this event in one transaction (`MatchRepository.create`)
+                # and never calls the projection. Both write the same three
+                # values, which is what keeps the paths honest.
+                await session.execute(
+                    update(Match)
+                    .where(Match.id == match_id)
+                    .values(
+                        board_width=event.board.width,
+                        board_height=event.board.height,
+                        player_count=event.player_count,
+                    )
+                )
             case PlayerAdded():
                 session.add(
                     MatchPlayer(
@@ -93,7 +108,11 @@ async def apply_events(
 
 
 async def rebuild(session: AsyncSession, match_id: MatchId, events: Iterable[Event]) -> None:
-    """Throw the read model away and replay the log over it."""
+    """Throw the read model away and replay the log over it.
+
+    `created_at` and `archived_at` survive: no event implies either, and a
+    rebuild that cleared the archive flag would un-delete every match an
+    operator had put away."""
     await session.execute(delete(MatchPlayer).where(MatchPlayer.match_id == match_id))
     await session.execute(
         update(Match)

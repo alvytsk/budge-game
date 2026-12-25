@@ -20,26 +20,6 @@ export function Board({ frame, highlight = [], arriving = [] }: BoardProps) {
       role="img"
       aria-label="Поле"
     >
-      <defs>
-        <pattern
-          id="budge-hatch"
-          width={16}
-          height={16}
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(45)"
-        >
-          <rect width={16} height={16} fill="#0b0d12" fillOpacity={0.35} />
-          <line
-            x1={0}
-            y1={0}
-            x2={0}
-            y2={16}
-            stroke="#f4f6fb"
-            strokeOpacity={0.45}
-            strokeWidth={4}
-          />
-        </pattern>
-      </defs>
       {frame.groups.map((group) => (
         <GroupShape
           key={group.id}

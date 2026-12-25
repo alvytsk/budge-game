@@ -44,6 +44,31 @@ describe("StagePage", () => {
     expect(screen.getByRole("img", { name: "Поле" })).toBeInTheDocument();
   });
 
+  it("says whose turn it is on every beat that shows the board", () => {
+    // The hall could not tell: current_player reached the stage frame and
+    // nothing rendered it, so «чей ход» lived on the host's console alone.
+    const { send } = mount();
+    send(stageFrame({ duel: null, resolution: null, current_player: DEFENDER }));
+    expect(screen.getByTestId(`turn-${DEFENDER}`)).toHaveAttribute("data-current", "true");
+
+    send(stageFrame({ duel: duel({ phase: "declared" }), current_player: ATTACKER }));
+    expect(screen.getByTestId(`turn-${ATTACKER}`)).toHaveAttribute("data-current", "true");
+
+    send(stageFrame({ duel: null, resolution: resolution(), current_player: ATTACKER }));
+    expect(screen.getByRole("main")).toHaveAttribute("data-beat", "capture");
+    expect(screen.getByTestId("turn-bar")).toBeInTheDocument();
+  });
+
+  it("keeps the turn bar off the picture", () => {
+    // §9.1 beat 2 is one subject: «поле уходит, картинка занимает экран»,
+    // and the two clocks already name the pair. Kills on: hoisting the bar
+    // out of the board beats into the page, where it would sit over every
+    // picture of the duel.
+    const { send } = mount();
+    send(stageFrame({ duel: duel({ phase: "running" }) }));
+    expect(screen.queryByTestId("turn-bar")).toBeNull();
+  });
+
   it("replaces the board with the picture once the duel runs", () => {
     // §9.1 beat 2: «поле уходит, картинка занимает экран».
     const { send } = mount();

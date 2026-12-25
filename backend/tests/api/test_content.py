@@ -10,8 +10,11 @@ HISTORY = CategoryId(uuid4())
 CINEMA = CategoryId(uuid4())
 AN_IMAGE = ImageId(uuid4())
 
+ANOTHER_IMAGE = ImageId(uuid4())
+
 NAMES = {HISTORY: "История", CINEMA: "Кино"}
 ANSWERS = {AN_IMAGE: "Гагарин"}
+DIGESTS = {AN_IMAGE: "a" * 64, ANOTHER_IMAGE: "b" * 64}
 
 
 async def test_a_directory_that_knows_nothing_answers_with_nothing() -> None:
@@ -23,6 +26,45 @@ async def test_a_directory_that_knows_nothing_answers_with_nothing() -> None:
     )
     assert described.category_names == {}
     assert described.image_answers == {}
+
+
+async def test_a_directory_that_knows_nothing_places_no_picture_either() -> None:
+    """Kills on: `UnavailableContent.digests` raising, or being absent —
+    the protocol has two methods now, and a directory satisfying only one
+    fails at the first duel rather than at startup."""
+    assert await UnavailableContent().digests(images=frozenset({AN_IMAGE})) == {}
+
+
+async def test_the_cache_asks_the_delegate_once_per_digest() -> None:
+    """The pack is up to sixty ids re-asked on every frame of a duel, which
+    is what makes caching them worth the staleness the class documents.
+
+    Kills on: delegating the whole set every time."""
+    delegate = RecordingContentDirectory(NAMES, ANSWERS, DIGESTS)
+    cache = CachingContentDirectory(delegate)
+
+    first = await cache.digests(images=frozenset({AN_IMAGE}))
+    second = await cache.digests(images=frozenset({AN_IMAGE, ANOTHER_IMAGE}))
+
+    assert first == {AN_IMAGE: DIGESTS[AN_IMAGE]}
+    assert second == DIGESTS
+    assert [r.images for r in delegate.digest_requests] == [
+        frozenset({AN_IMAGE}),
+        frozenset({ANOTHER_IMAGE}),
+    ]
+
+
+async def test_the_digest_cache_is_separate_from_the_answer_cache() -> None:
+    """Kills on: one dict for both. `describe` and `digests` are asked
+    about the same ids, and a shared cache would answer a digest request
+    with an answer string — a `<img src>` pointing at «Гагарин»."""
+    delegate = RecordingContentDirectory(NAMES, ANSWERS, DIGESTS)
+    cache = CachingContentDirectory(delegate)
+
+    await cache.describe(categories=frozenset(), images=frozenset({AN_IMAGE}))
+    found = await cache.digests(images=frozenset({AN_IMAGE}))
+
+    assert found == {AN_IMAGE: DIGESTS[AN_IMAGE]}
 
 
 async def test_the_cache_asks_the_delegate_once_per_id() -> None:

@@ -156,25 +156,139 @@ describe("HostBoard", () => {
     expect(screen.getByTestId("group-g1")).toBeDisabled();
   });
 
-  it("still lays out a group the server sent with no cells", () => {
+  it("stays usable when the server sends a group with no cells", () => {
     // A cell-less group is a server bug, but this board is the operator's
-    // live input surface: it has to stay laid out and keep every other
-    // group clickable rather than emit `Infinity / span NaN` and collapse
-    // the grid mid-show. Kills on: dropping `span`'s empty-cells guard,
-    // where `Math.min(...[])` is `Infinity` and every arithmetic below it
-    // turns to `NaN` — silently, because CSS just ignores the rule.
+    // live input surface: it has to keep every other group clickable
+    // rather than collapse the grid mid-show.
+    //
+    // It draws nothing, and that is the point rather than an omission: a
+    // group owning no cell has no square on the board that is honestly
+    // its, and the old layout handed it the top-left one — the same
+    // covering of somebody else's cell this board no longer does.
+    // Kills on: falling back to a placeholder slot, which would paint over
+    // whoever really owns it.
     const frame = hostFrame({
       groups: [
         hostGroup({ id: "g1", owner: ATTACKER, cells: [] }),
-        hostGroup({ id: "g2", owner: DEFENDER, cells: [{ col: 1, row: 0 }] }),
+        hostGroup({ id: "g2", owner: DEFENDER, cells: [{ col: 0, row: 0 }] }),
       ],
       legal_attacks: { g2: ["g1"] },
     });
-    render(<HostBoard frame={frame} onDeclare={vi.fn()} />);
-    const empty = screen.getByTestId("group-g1");
-    expect(empty.style.gridColumn).toBe("1 / span 1");
-    expect(empty.style.gridRow).toBe("1 / span 1");
+    const { container } = render(<HostBoard frame={frame} onDeclare={vi.fn()} />);
+
+    expect(screen.queryByTestId("group-g1")).toBeNull();
+    expect(container.querySelector('[data-cell="0,0"]')).toHaveAttribute("data-group", "g2");
     expect(screen.getByTestId("group-g2")).toBeEnabled();
+  });
+
+  it("never covers a cell another group owns", () => {
+    // An L-shaped group's bounding box swallows the notch: here that is
+    // (1,1), which belongs to g2. Laying a group out by that box paints its
+    // button over the neighbour's cell — and because this board is the
+    // operator's input surface, the click that lands there declares an
+    // attack from the wrong group, silently and without a refusal.
+    // Kills on: one button per group, positioned at the bounding box.
+    const frame = hostFrame({
+      board: { width: 2, height: 2 },
+      groups: [
+        hostGroup({
+          id: "g1",
+          owner: ATTACKER,
+          cells: [
+            { col: 0, row: 0 },
+            { col: 1, row: 0 },
+            { col: 0, row: 1 },
+          ],
+        }),
+        hostGroup({
+          id: "g2",
+          owner: DEFENDER,
+          cells: [{ col: 1, row: 1 }],
+          category: { id: "c2", name: "Спорт" },
+        }),
+      ],
+      legal_attacks: { g1: ["g2"] },
+    });
+    const { container } = render(<HostBoard frame={frame} onDeclare={vi.fn()} />);
+
+    const notch = container.querySelectorAll('[data-cell="1,1"]');
+    expect(notch).toHaveLength(1);
+    expect(notch[0]).toHaveAttribute("data-group", "g2");
+  });
+
+  it("names a corner group once, in a cell the group owns", () => {
+    // Two ways to get this wrong, and the board has had both. Centred in
+    // the bounding box, an L-shaped group's name lands on the notch —
+    // a cell belonging to somebody else, so the operator reads the wrong
+    // theme over the wrong colour. Repeated on every cell, a three-cell
+    // group shouts its name three times.
+    //
+    // `getByText` throws on a second match, so it holds the "once" half;
+    // the ownership assertion holds the other. This is what `labelAnchor`
+    // has always done for the stage — «so an L-shaped group never labels
+    // itself over its neighbour».
+    const frame = hostFrame({
+      board: { width: 2, height: 2 },
+      groups: [
+        hostGroup({
+          id: "g1",
+          owner: ATTACKER,
+          cells: [
+            { col: 0, row: 0 },
+            { col: 1, row: 0 },
+            { col: 0, row: 1 },
+          ],
+        }),
+        hostGroup({
+          id: "g2",
+          owner: DEFENDER,
+          cells: [{ col: 1, row: 1 }],
+          category: { id: "c2", name: "Спорт" },
+        }),
+      ],
+      legal_attacks: { g1: ["g2"] },
+    });
+    render(<HostBoard frame={frame} onDeclare={vi.fn()} />);
+
+    const named = screen.getByText("Кино").closest("[data-cell]");
+    expect(named).toHaveAttribute("data-group", "g1");
+  });
+
+  it("marks the picked group by its outline, not by a ring round each cell", async () => {
+    // §9.1: a group of N cells reads as one object, and that binds the
+    // selection too. A CSS ring belongs to the box it is drawn on, so once
+    // the board became one button per cell it drew a ring round every cell
+    // of the picked group — three boxes where the operator picked one
+    // thing. The outline already knows the group's true shape, and the
+    // stage already says "this one" by stroking it white.
+    // Kills on: `ring-*` on the cell buttons.
+    const frame = hostFrame({
+      board: { width: 2, height: 2 },
+      groups: [
+        hostGroup({
+          id: "g1",
+          owner: ATTACKER,
+          cells: [
+            { col: 0, row: 0 },
+            { col: 1, row: 0 },
+            { col: 0, row: 1 },
+          ],
+        }),
+        hostGroup({
+          id: "g2",
+          owner: DEFENDER,
+          cells: [{ col: 1, row: 1 }],
+          category: { id: "c2", name: "Спорт" },
+        }),
+      ],
+      legal_attacks: { g1: ["g2"] },
+    });
+    const { container } = render(<HostBoard frame={frame} onDeclare={vi.fn()} />);
+    await userEvent.click(screen.getByTestId("group-g1"));
+
+    expect(container.querySelector('[data-outline="g1"]')).toHaveAttribute("stroke", "#ffffff");
+    expect(container.querySelector('[data-outline="g2"]')).toHaveAttribute("stroke", "#0b0d12");
+    expect(container.querySelectorAll('[data-group="g1"][class*="ring"]')).toHaveLength(0);
   });
 
   it("draws one outline per group, not one per cell", () => {

@@ -18,6 +18,8 @@ answer for a picture that is on the screen. Filtering belongs to selection,
 which is a different question asked at a different time.
 """
 
+from collections.abc import Mapping
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -64,3 +66,22 @@ class DatabaseContentDirectory:
         # An id the library cannot resolve is simply absent, never present
         # with a placeholder — the contract `ContentDescription` fixes.
         return ContentDescription(category_names=names, image_answers=answers)
+
+    async def digests(self, *, images: frozenset[ImageId]) -> Mapping[ImageId, str]:
+        """The one column `describe` deliberately does not return.
+
+        `is_active` is not filtered here either, and for the same reason
+        the class docstring gives: the picture on the screen mid-duel was
+        drawn into the log when the pack was drawn, and blanking it because
+        an administrator deactivated the row two minutes ago would take it
+        off the projector in front of the room.
+        """
+        if not images:
+            return {}
+        async with self._sessions() as session:
+            rows = (
+                await session.execute(
+                    select(Image.id, Image.media_sha256).where(Image.id.in_(list(images)))
+                )
+            ).all()
+        return {ImageId(row_id): digest for row_id, digest in rows}

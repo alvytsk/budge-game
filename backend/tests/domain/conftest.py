@@ -45,10 +45,14 @@ def apply(
     return fold(state, decide(state, command, ctx))
 
 
-@pytest.fixture
-def created_state() -> MatchState:
+def build_created_state() -> MatchState:
     state = create_initial_state(MatchId(uuid4()), BOARDS[4], MatchSettings())
     return apply(state, CreateMatch(board=BOARDS[4], settings=MatchSettings(), player_count=4))
+
+
+@pytest.fixture
+def created_state() -> MatchState:
+    return build_created_state()
 
 
 def build_setup_state(

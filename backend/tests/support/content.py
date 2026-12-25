@@ -27,15 +27,31 @@ class Request:
     images: frozenset[ImageId]
 
 
+@dataclass(frozen=True, slots=True)
+class DigestRequest:
+    """One `digests` call.
+
+    Kept apart from `Request` for the same reason `digests` is a separate
+    method on the port: a test asserting that the stage asked for a
+    picture but never for its answer needs the two questions to be
+    distinguishable.
+    """
+
+    images: frozenset[ImageId]
+
+
 class RecordingContentDirectory:
     def __init__(
         self,
         category_names: Mapping[CategoryId, str] | None = None,
         image_answers: Mapping[ImageId, str] | None = None,
+        image_digests: Mapping[ImageId, str] | None = None,
     ) -> None:
         self._category_names = dict(category_names or {})
         self._image_answers = dict(image_answers or {})
+        self._image_digests = dict(image_digests or {})
         self.requests: list[Request] = []
+        self.digest_requests: list[DigestRequest] = []
 
     def learn(self, category: CategoryId, name: str) -> None:
         """The administrator added the missing category. Used by the test
@@ -49,8 +65,13 @@ class RecordingContentDirectory:
 
     @property
     def asked_images(self) -> frozenset[ImageId]:
-        """Every image id this directory was ever asked about."""
+        """Every image id this directory was ever asked the *answer* of."""
         return frozenset(i for request in self.requests for i in request.images)
+
+    @property
+    def asked_digests(self) -> frozenset[ImageId]:
+        """Every image id this directory was ever asked the *digest* of."""
+        return frozenset(i for request in self.digest_requests for i in request.images)
 
     async def describe(
         self, *, categories: frozenset[CategoryId], images: frozenset[ImageId]
@@ -62,6 +83,10 @@ class RecordingContentDirectory:
             },
             image_answers={i: self._image_answers[i] for i in images if i in self._image_answers},
         )
+
+    async def digests(self, *, images: frozenset[ImageId]) -> Mapping[ImageId, str]:
+        self.digest_requests.append(DigestRequest(images=images))
+        return {i: self._image_digests[i] for i in images if i in self._image_digests}
 
 
 class OverAnsweringContentDirectory:
@@ -87,15 +112,22 @@ class OverAnsweringContentDirectory:
         self,
         category_names: Mapping[CategoryId, str] | None = None,
         image_answers: Mapping[ImageId, str] | None = None,
+        image_digests: Mapping[ImageId, str] | None = None,
     ) -> None:
         self._description = ContentDescription(
             category_names=dict(category_names or {}),
             image_answers=dict(image_answers or {}),
         )
+        self._image_digests = dict(image_digests or {})
         self.requests: list[Request] = []
+        self.digest_requests: list[DigestRequest] = []
 
     async def describe(
         self, *, categories: frozenset[CategoryId], images: frozenset[ImageId]
     ) -> ContentDescription:
         self.requests.append(Request(categories=categories, images=images))
         return self._description
+
+    async def digests(self, *, images: frozenset[ImageId]) -> Mapping[ImageId, str]:
+        self.digest_requests.append(DigestRequest(images=images))
+        return self._image_digests

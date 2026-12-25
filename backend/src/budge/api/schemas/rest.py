@@ -8,6 +8,7 @@ a secret, and none of those four is the caller. The caller is the one
 holding the session cookie, and nothing in this module can change that.
 """
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -102,15 +103,23 @@ class CreatedMatchBody(OutcomeBody):
 class PlayerSummaryBody(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    # The list has a `winner_id` and had no way to turn it into a name: the
+    # summary carried three strings per player and none of them was an id.
+    id: UUID
     name: str
     colour: str
     eliminated: bool
 
 
 class MatchSummaryBody(BaseModel):
-    """One row of §5.2's read model (ruling 14). Board and settings are
-    deliberately absent — they live in `MatchCreated`, and the read model
-    carries only what the admin list needs."""
+    """One row of §5.2's read model (ruling 14).
+
+    Settings are still deliberately absent — they live in `MatchCreated`
+    and no admin screen has ever needed them. The board and the roster size
+    are here because the list has to describe a match that has no players
+    yet, and `created_at`, `last_event_at` and `duels` are what separate a
+    match that was played from one that was opened and abandoned.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -119,6 +128,24 @@ class MatchSummaryBody(BaseModel):
     winner_id: UUID | None
     last_seq: int
     players: tuple[PlayerSummaryBody, ...]
+    board: BoardBody
+    player_count: int
+    created_at: datetime
+    # `None` when the genesis event is the only one: nothing has happened
+    # since, and `created_at` already says when that was.
+    last_event_at: datetime | None
+    duels: int
+    archived: bool
+
+
+class ArchiveMatchBody(BaseModel):
+    """One field, and a body rather than two routes, for the same reason
+    `ResetMatchBody` has one: the console sends the state it wants, and
+    «вернуть из архива» is not a second concept to name."""
+
+    model_config = ConfigDict(frozen=True)
+
+    archived: bool
 
 
 class SnapshotBody(BaseModel):

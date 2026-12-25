@@ -97,6 +97,7 @@ async def started_match(client: Any) -> str:
         ("POST", "/api/matches/{id}/deal", None),
         ("POST", "/api/matches/{id}/start", None),
         ("POST", "/api/matches/{id}/reset", {"keep_roster": True}),
+        ("POST", "/api/matches/{id}/archive", {"archived": True}),
         ("GET", "/api/matches", None),
         ("GET", "/api/matches/{id}", None),
     ],
@@ -104,7 +105,7 @@ async def started_match(client: Any) -> str:
 async def test_every_match_route_refuses_an_unauthenticated_caller(
     api_settings: ApiSettings, method: str, path: str, body: dict[str, Any] | None
 ) -> None:
-    """Parametrized over all eight on purpose.
+    """Parametrized over all nine on purpose.
 
     Kills on: forgetting the dependency on exactly one route — which is the
     failure a per-route test set is least likely to catch, because the test
@@ -193,9 +194,10 @@ async def test_the_list_shows_what_the_read_model_holds(
     async with running_app(build_app(api_settings)) as client:
         await log_in(client)
         match_id, _token = await create_match(client)
+        player_id = str(uuid4())
         await client.post(
             f"/api/matches/{match_id}/players",
-            json={"player_id": str(uuid4()), "name": "Аня", "colour": "#e5484d"},
+            json={"player_id": player_id, "name": "Аня", "colour": "#e5484d"},
         )
 
         listed = await client.get("/api/matches")
@@ -203,7 +205,61 @@ async def test_the_list_shows_what_the_read_model_holds(
     rows = listed.json()
     assert [row["id"] for row in rows] == [match_id]
     assert rows[0]["status"] == "setup"
-    assert rows[0]["players"] == [{"name": "Аня", "colour": "#e5484d", "eliminated": False}]
+    assert rows[0]["players"] == [
+        {"id": player_id, "name": "Аня", "colour": "#e5484d", "eliminated": False}
+    ]
+    # The list's own row: the board it will be played on, the roster it is
+    # waiting for, and the two figures that say whether it was ever played.
+    # Kills on: a summary that names only the status, which is what the
+    # operator had to tell a dozen unfinished matches apart by.
+    assert rows[0]["board"] == BOARD
+    assert rows[0]["player_count"] == 2
+    assert rows[0]["duels"] == 0
+    assert rows[0]["archived"] is False
+    assert rows[0]["created_at"] is not None
+
+
+async def test_an_archived_match_leaves_the_list_and_can_be_brought_back(
+    clean_db: None, api_settings: ApiSettings
+) -> None:
+    """Soft, like §5.3's content: the row leaves one screen and the log is
+    untouched, so a misclick costs a click and not an edition.
+
+    Kills on: a hard delete, and on an archive the operator cannot undo —
+    both turn the list's tidiest button into its most dangerous one."""
+    async with running_app(build_app(api_settings)) as client:
+        await log_in(client)
+        match_id, _token = await create_match(client)
+
+        away = await client.post(f"/api/matches/{match_id}/archive", json={"archived": True})
+        assert away.status_code == 200, away.text
+        assert (await client.get("/api/matches")).json() == []
+        archived = (await client.get("/api/matches", params={"archived": True})).json()
+        assert [row["id"] for row in archived] == [match_id]
+        assert archived[0]["archived"] is True
+
+        # And the match itself is still there to be loaded — archiving is
+        # about a list, not about the match.
+        assert (await client.get(f"/api/matches/{match_id}")).status_code == 200
+
+        back = await client.post(f"/api/matches/{match_id}/archive", json={"archived": False})
+        assert back.status_code == 200, back.text
+        assert [row["id"] for row in (await client.get("/api/matches")).json()] == [match_id]
+        assert (await client.get("/api/matches", params={"archived": True})).json() == []
+
+
+async def test_archiving_a_match_nobody_created_is_a_404(
+    clean_db: None, api_settings: ApiSettings
+) -> None:
+    """Kills on: an UPDATE that matches no row and answers «accepted» — the
+    operator would be told a match they mistyped had been put away."""
+    async with running_app(build_app(api_settings)) as client:
+        await log_in(client)
+        response = await client.post(
+            f"/api/matches/{uuid4()}/archive", json={"archived": True}
+        )
+
+    assert response.status_code == 404
 
 
 async def test_the_snapshot_is_the_host_frame_the_socket_would_send(

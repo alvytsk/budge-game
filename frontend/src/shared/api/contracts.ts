@@ -22,6 +22,10 @@ export interface AddPlayerBody {
   colour: string;
 }
 
+export interface ArchiveMatchBody {
+  archived: boolean;
+}
+
 export interface AssignSecretBody {
   player_id: string;
   category: string;
@@ -121,7 +125,7 @@ export interface HostDuelFrame {
   attacking_group: string;
   defending_group: string;
   category: HostCategory;
-  image_order: string[];
+  image_order: (string | null)[];
   index: number;
   image_count: number;
   current_answer: string | null;
@@ -146,6 +150,7 @@ export interface HostFrame {
   last_event_types: string[];
   resolution: ResolutionFrame | null;
   legal_attacks: Record<string, string[]>;
+  secrets: Record<string, string>;
 }
 
 export interface HostGroupFrame {
@@ -184,6 +189,12 @@ export interface MatchSummaryBody {
   winner_id: string | null;
   last_seq: number;
   players: PlayerSummaryBody[];
+  board: BoardBody;
+  player_count: number;
+  created_at: string;
+  last_event_at: string | null;
+  duels: number;
+  archived: boolean;
 }
 
 export interface NamedCategory {
@@ -209,6 +220,7 @@ export interface PlayerFrame {
 }
 
 export interface PlayerSummaryBody {
+  id: string;
   name: string;
   colour: string;
   eliminated: boolean;
@@ -265,7 +277,7 @@ export interface StageDuelFrame {
   attacking_group: string;
   defending_group: string;
   category: NamedCategory | HiddenCategory;
-  image_order: string[];
+  image_order: (string | null)[];
   index: number;
   phase: DuelPhase;
   timing: TimingFrame;

@@ -43,7 +43,20 @@ class MatchRepository:
         """
         wire_type, schema_version, payload = encode(event)
         async with self._sessions() as session, session.begin():
-            session.add(Match(id=match_id, status=MatchStatus.SETUP.value, last_seq=1))
+            session.add(
+                Match(
+                    id=match_id,
+                    status=MatchStatus.SETUP.value,
+                    last_seq=1,
+                    # The same three values `projection.apply_events` writes
+                    # from this event on a rebuild. Written here too because
+                    # creation does not go through the projection at all —
+                    # the row and the genesis event are one transaction.
+                    board_width=event.board.width,
+                    board_height=event.board.height,
+                    player_count=event.player_count,
+                )
+            )
             session.add(
                 MatchEventRow(
                     match_id=match_id,

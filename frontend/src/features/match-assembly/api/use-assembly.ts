@@ -70,10 +70,35 @@ export function useStart() {
 
 /** §A.8: both buttons are one command with a flag. Their `evolve`
  * behaviour diverges by a single line, and two routes for one boolean
- * would be two things where one suffices. */
+ * would be two things where one suffices.
+ *
+ * The list is invalidated because these buttons are on it now: the
+ * console learns the new state from its socket, but a row that was «идёт»
+ * a moment ago has nothing to tell it the match is back in setup. */
 export function useReset() {
+  const client = useQueryClient();
   return useMutation({
     mutationFn: ({ matchId, keep_roster }: { matchId: string; keep_roster: boolean }) =>
       outcome(`/api/matches/${matchId}/reset`, post({ keep_roster })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["matches"] });
+    },
+  });
+}
+
+/** Put a match away, or take it back out.
+ *
+ * Soft, like §5.3's content: the row moves between the list and the
+ * archive and the log is never touched. The list is refetched because
+ * both halves are separate queries — the row has to leave one and appear
+ * in the other, and neither knows about the other's cache. */
+export function useArchiveMatch() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ matchId, archived }: { matchId: string; archived: boolean }) =>
+      outcome(`/api/matches/${matchId}/archive`, post({ archived })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["matches"] });
+    },
   });
 }

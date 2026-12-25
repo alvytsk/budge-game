@@ -26,6 +26,15 @@ describe("JudgingPanel", () => {
     expect(screen.getByTestId("picture-count")).toHaveTextContent("2 / 4");
   });
 
+  it("keeps the counter when the picture could not be resolved", () => {
+    // The thumbnail goes, the counter does not: it is read off
+    // `image_count`, and §9.2 makes it the operator's warning that the
+    // category is running out.
+    panel(hostDuel({ phase: "running", image_order: [null, "b".repeat(64)], index: 0 }));
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByTestId("picture-count")).toHaveTextContent("1 / 2");
+  });
+
   it("shows a thumbnail of the picture the room is looking at", () => {
     panel(hostDuel({ phase: "running", index: 1 }));
     expect(screen.getByAltText("Титаник")).toHaveAttribute("src", `/api/media/${"b".repeat(64)}`);
