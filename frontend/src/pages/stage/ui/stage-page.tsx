@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { type Beat, beatOf } from "@/entities/match";
-import type { SocketFactory, StageFrame } from "@/shared/api";
+import type { CellFrame, SocketFactory, StageFrame } from "@/shared/api";
 import { useAnimationFrame } from "@/shared/lib/use-animation-frame";
 import { useMediaPrefetch } from "@/shared/lib/use-media-prefetch";
 import { useServerClock } from "@/shared/lib/use-server-clock";
@@ -8,10 +8,33 @@ import { useStageFrame } from "@/shared/lib/use-stage-frame";
 import { Board } from "@/widgets/board";
 import { DuelView } from "@/widgets/duel";
 import { EndgameOverlay, PauseOverlay } from "@/widgets/overlay";
+import { TurnBar } from "@/widgets/turn-bar";
 
 export interface StagePageProps {
   token: string;
   socketFactory?: SocketFactory;
+}
+
+/** The board with the turn bar over it. The bar takes its height off the
+ * board rather than lying on top of it: a group under an overlay is a
+ * group the hall cannot read, and the board scales to whatever is left. */
+function BoardScreen({
+  frame,
+  highlight = [],
+  arriving = [],
+}: {
+  frame: StageFrame;
+  highlight?: string[];
+  arriving?: CellFrame[];
+}) {
+  return (
+    <div className="flex h-full w-full flex-col gap-4 pb-6">
+      <TurnBar frame={frame} />
+      <div className="min-h-0 flex-1">
+        <Board frame={frame} highlight={highlight} arriving={arriving} />
+      </div>
+    </div>
+  );
 }
 
 function BeatView({ frame, beat, now }: { frame: StageFrame; beat: Beat; now: () => number }) {
@@ -21,11 +44,11 @@ function BeatView({ frame, beat, now }: { frame: StageFrame; beat: Beat; now: ()
     case "duel":
       return frame.duel === null ? null : <DuelView frame={frame} duel={frame.duel} now={now} />;
     case "declared":
-      return <Board frame={frame} highlight={beat.groups} />;
+      return <BoardScreen frame={frame} highlight={beat.groups} />;
     case "capture":
-      return <Board frame={frame} arriving={beat.resolution.absorbed_cells} />;
+      return <BoardScreen frame={frame} arriving={beat.resolution.absorbed_cells} />;
     case "idle":
-      return <Board frame={frame} />;
+      return <BoardScreen frame={frame} />;
   }
 }
 

@@ -1,7 +1,7 @@
-import { outlinePath } from "@/entities/board";
+import { labelAnchor, outlinePath } from "@/entities/board";
 import { colourOf, inkOn } from "@/entities/match";
 import { useSelection } from "@/features/host-commands";
-import type { CellFrame, HostFrame } from "@/shared/api";
+import type { HostFrame } from "@/shared/api";
 
 const CELL = 100;
 const THICK = 10;
@@ -9,26 +9,6 @@ const THICK = 10;
 export interface HostBoardProps {
   frame: HostFrame;
   onDeclare: (attackingGroup: string, defendingGroup: string) => void;
-}
-
-/** The grid span a group occupies. For an L-shaped group this is the
- * bounding box, which is deliberately an approximation *here and only
- * here*: this board is an input surface, and the SVG overlay above it
- * still draws the group's true shape. */
-function span(cells: CellFrame[]): { col: number; row: number; cols: number; rows: number } {
-  // A group with no cells is a server bug, not a case to branch on — it
-  // takes one grid slot rather than laying out `Infinity`.
-  if (cells.length === 0) return { col: 1, row: 1, cols: 1, rows: 1 };
-  const cols = cells.map((cell) => cell.col);
-  const rows = cells.map((cell) => cell.row);
-  const minCol = Math.min(...cols);
-  const minRow = Math.min(...rows);
-  return {
-    col: minCol + 1,
-    row: minRow + 1,
-    cols: Math.max(...cols) - minCol + 1,
-    rows: Math.max(...rows) - minRow + 1,
-  };
 }
 
 /** §9.2 between duels. Everything clickable here is derived from
@@ -70,42 +50,66 @@ export function HostBoard({ frame, onDeclare }: HostBoardProps) {
 
   return (
     <div className="relative h-full w-full p-4">
+      {/* One button per cell, never one per group. A group is only
+          sometimes a rectangle, and laying it out by its bounding box put
+          an L-shaped group's button over the neighbour occupying the
+          notch. On an input surface that is not a cosmetic error: the
+          click that lands there declares an attack from the wrong group,
+          silently, because the frame says that attack is legal — just not
+          the one the operator aimed at.
+
+          No gap, for the reason the stage has none: what separates two
+          groups is the outline below, stroked in the page's own
+          background. A CSS gap would cut that same gutter through the
+          middle of a group as well, and a group has to read as one
+          object (§9.1). */}
       <div
-        className="grid h-full w-full gap-1"
+        className="grid h-full w-full"
         style={{
           gridTemplateColumns: `repeat(${frame.board.width}, 1fr)`,
           gridTemplateRows: `repeat(${frame.board.height}, 1fr)`,
         }}
       >
-        {frame.groups.map((group) => {
+        {frame.groups.flatMap((group) => {
           const colour = colourOf(frame, group.owner);
-          const box = span(group.cells);
           const isSelected = group.id === selected;
           const legal = targets.includes(group.id);
           // Two states, and only two: a live click target, or dimmed and
           // inert. There is no third "clickable but will be refused".
           const live = selected === null ? canAttack(group.id) : isSelected || legal;
+          // Where the name goes, and the cell that stands for the group.
+          // `labelAnchor` is the stage's own choice — the cell nearest the
+          // group's centroid — so the two screens name a group in the same
+          // place, and an L-shaped group never labels itself over the
+          // neighbour sitting in its notch.
+          const anchor = labelAnchor(group.cells, CELL);
 
-          return (
-            <button
-              key={group.id}
-              type="button"
-              data-testid={`group-${group.id}`}
-              data-selected={isSelected}
-              data-legal={selected === null ? undefined : legal}
-              disabled={!live}
-              onClick={() => click(group.id)}
-              style={{
-                background: colour,
-                color: inkOn(colour),
-                gridColumn: `${box.col} / span ${box.cols}`,
-                gridRow: `${box.row} / span ${box.rows}`,
-              }}
-              className="rounded-lg font-display text-xl uppercase transition-opacity disabled:opacity-25 data-[selected=true]:ring-4 data-[selected=true]:ring-white"
-            >
-              {group.category.name ?? "—"}
-            </button>
-          );
+          return group.cells.map((cell) => {
+            const isAnchor = cell.col === anchor.col && cell.row === anchor.row;
+
+            return (
+              <button
+                key={`${group.id}:${cell.col},${cell.row}`}
+                type="button"
+                data-testid={isAnchor ? `group-${group.id}` : undefined}
+                data-group={group.id}
+                data-cell={`${cell.col},${cell.row}`}
+                data-selected={isSelected}
+                data-legal={selected === null ? undefined : legal}
+                disabled={!live}
+                onClick={() => click(group.id)}
+                style={{
+                  background: colour,
+                  color: inkOn(colour),
+                  gridColumn: cell.col + 1,
+                  gridRow: cell.row + 1,
+                }}
+                className="font-display text-xl uppercase transition-opacity disabled:opacity-25"
+              >
+                {isAnchor ? (group.category.name ?? "—") : null}
+              </button>
+            );
+          });
         })}
       </div>
 
@@ -129,7 +133,10 @@ export function HostBoard({ frame, onDeclare }: HostBoardProps) {
             data-outline={group.id}
             d={outlinePath(group.cells, CELL)}
             fill="none"
-            stroke="#0b0d12"
+            // The picked group, said the way the stage says it (§9.1's
+            // `highlighted`). A CSS ring would belong to one cell's box,
+            // and the operator picked a group, not a square.
+            stroke={group.id === selected ? "#ffffff" : "#0b0d12"}
             strokeWidth={THICK}
             strokeLinejoin="round"
           />

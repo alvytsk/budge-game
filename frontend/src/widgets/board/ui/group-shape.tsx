@@ -17,6 +17,16 @@ export const CELL = 100;
 const THIN = 2;
 const THICK = 10;
 const LINE_HEIGHT = 1.05;
+const HATCH_STEP = 16;
+const HATCH_LINE = 4;
+
+/** One pattern per group rather than one for the board: the stripes are
+ * drawn in the owner's ink, so they cannot be shared by groups of
+ * different colours. Group ids are unique, which is what an SVG pattern id
+ * has to be. */
+function hatchId(groupId: string): string {
+  return `budge-hatch-${groupId}`;
+}
 
 interface Fitted {
   size: number;
@@ -181,6 +191,33 @@ export function GroupShape({ frame, group, highlighted, arriving }: GroupShapePr
       ))}
       {hidden && (
         <g data-hatched="true">
+          {/* §9.1: «нераскрытые секреты — штриховка и слово „Секрет"» —
+              штриховка, и только она. The hatch used to lay a 35% black
+              wash under its lines, and on the projector that read as the
+              console's greyed-out «сюда нельзя» rather than as «тут
+              спрятана тема»: the hall took the secrets for cells out of
+              play. Lines alone, in the same ink the label is written in,
+              so a light colour hatches dark and a dark one light — the
+              texture never darkens the owner's fill. */}
+          <defs>
+            <pattern
+              id={hatchId(group.id)}
+              width={HATCH_STEP}
+              height={HATCH_STEP}
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <line
+                x1={0}
+                y1={0}
+                x2={0}
+                y2={HATCH_STEP}
+                stroke={inkOn(colour)}
+                strokeOpacity={0.5}
+                strokeWidth={HATCH_LINE}
+              />
+            </pattern>
+          </defs>
           {group.cells.map((cell) => (
             <rect
               key={`h${cell.col},${cell.row}`}
@@ -188,7 +225,7 @@ export function GroupShape({ frame, group, highlighted, arriving }: GroupShapePr
               y={cell.row * CELL}
               width={CELL}
               height={CELL}
-              fill="url(#budge-hatch)"
+              fill={`url(#${hatchId(group.id)})`}
             />
           ))}
         </g>
