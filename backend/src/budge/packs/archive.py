@@ -66,6 +66,25 @@ def title_of(name: str) -> str:
     return name.replace("_", " ").strip()
 
 
+def capitalised(title: str) -> str:
+    """A theme's title, starting with a capital letter.
+
+    Archives are named in a file manager, and a file manager is where case
+    goes untended: the same batch arrives as `Достопримечательности.zip`
+    and `астрономия.zip`. Both names are equally correct as file names, and
+    the second one is wrong on the host's screen, where the titles are read
+    down a list beside each other.
+
+    Not `str.capitalize`, which lower-cases the rest: «секрет Антона» would
+    become «Секрет антона», and the name it is somebody's secret about is
+    the one word in the title that must keep its capital. Only the first
+    character is touched, so a title already spelled the way the operator
+    wants — `pH`, `iPhone` — is only ever left alone or given a capital it
+    would have had anyway.
+    """
+    return title[:1].upper() + title[1:]
+
+
 def _decode(info: ZipInfo) -> str:
     """The entry's name, not its shadow in cp437.
 
@@ -105,7 +124,7 @@ class Pack:
     def __init__(self, path: Path) -> None:
         self._path = path
         self._zip = ZipFile(path)
-        self._title = title_of(path.stem)
+        self._title = capitalised(title_of(path.stem))
         entries = []
         for info in self._zip.infolist():
             if info.is_dir():

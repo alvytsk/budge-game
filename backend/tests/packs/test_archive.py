@@ -38,6 +38,26 @@ def test_a_name_that_is_already_spaced_survives(tmp_path: Path) -> None:
         assert pack.entries[0].answer == "Три плюс два"
 
 
+def test_a_lower_case_archive_name_becomes_a_capitalised_title(tmp_path: Path) -> None:
+    """One batch of archives is named by hand, and half of it comes back
+    lower-cased.
+
+    Kills on: passing the archive's stem through unchanged — «астрономия»
+    would sit in the console's list between «Валюта» and «Даты», which is
+    the one place the operator reads all the titles at once.
+    """
+    with Pack(zip_of(tmp_path / "виды спорта.zip", ["Хоккей.jpg"])) as pack:
+        assert pack.title == "Виды спорта"
+
+
+def test_capitalising_a_title_leaves_the_rest_of_it_alone(tmp_path: Path) -> None:
+    """Kills on: `str.capitalize`, which lower-cases everything after the
+    first letter — «секрет Антона» would become «Секрет антона», and whose
+    secret it is is the half of that title that carries the meaning."""
+    with Pack(zip_of(tmp_path / "секрет Антона.zip", ["Винс Картер.jpg"])) as pack:
+        assert pack.title == "Секрет Антона"
+
+
 def test_a_dot_inside_the_name_is_not_a_suffix(tmp_path: Path) -> None:
     """Kills on: cutting the answer at the first dot rather than at the
     suffix — «Спортлото-82.jpg» is fine either way, but «Не.может.быть.jpg»
