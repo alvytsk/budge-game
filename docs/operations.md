@@ -107,6 +107,45 @@ other name, e.g. `--public-url http://budge.office:8080`.
 To run the same match again without assembling it from scratch, the
 console has "Replay" (roster and secrets stay) and "Full reset".
 
+## Importing real pictures
+
+`seed-demo` fills the library with flat colours. A real theme arrives as a
+zip: the archive's name is the theme, each file inside it is one picture and
+its name is the answer, underscores standing in for spaces.
+
+```
+Советское_кино.zip
+├── Золотой_телёнок.jpg
+└── Формула_любви.jpg
+```
+
+The container cannot see the operator's disk, so the archive is copied in
+first:
+
+```bash
+docker compose cp Советское_кино.zip api:/tmp/
+docker compose exec api budge import-pack /tmp/Советское_кино.zip
+```
+
+Several archives in one call are fine. Flags: `--secret` imports the theme
+as a secret one (§8's `is_secret`), `--title` names the theme when the
+archive is not named after it (one archive only), `--api` is the address the
+command sends its calls to, as in `seed-demo`.
+
+It is idempotent, and meant to be re-run: the theme is matched by title and
+each picture by its answer, so adding five files to the zip and running it
+again adds five pictures. A picture switched off in the console is not
+brought back by a re-import — the answer is still taken.
+
+PNG, JPEG, GIF, WebP and AVIF are imported; anything else in the archive is
+ignored, as are macOS's `__MACOSX/` resource forks. Names written in cp866
+by Explorer on a Russian Windows are decoded — an archive that says nothing
+about its encoding is not assumed to be UTF-8.
+
+An upload is refused above `BUDGE_MAX_UPLOAD_BYTES` (20 MB by default); the
+message names the file, and re-running after fixing the archive picks up
+where it stopped.
+
 ## Changing the operator's password
 
 ```bash

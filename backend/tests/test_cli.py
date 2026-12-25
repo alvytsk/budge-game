@@ -393,3 +393,117 @@ def test_the_help_names_the_program_the_user_typed(capsys: pytest.CaptureFixture
     with pytest.raises(SystemExit):
         main(["--help"])
     assert capsys.readouterr().out.startswith("usage: budge")
+
+
+def test_import_pack_builds_the_plan_from_the_flags(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Kills on: archives left as strings rather than paths, `--secret`
+    dropped, or the report printed from the plan instead of from what the
+    import actually did — a run that added nothing would still report the
+    whole archive."""
+    from budge.packs import importer
+
+    serve_environment(monkeypatch)
+    captured: dict[str, object] = {}
+
+    async def fake_run(caller: object, plan: importer.ImportPlan) -> importer.ImportReport:
+        captured["plan"] = plan
+        return importer.ImportReport(
+            packs=(
+                importer.ImportedPack(
+                    title="Советское кино",
+                    category_id="cat-1",
+                    created=True,
+                    images_added=50,
+                    images_total=50,
+                ),
+            )
+        )
+
+    monkeypatch.setattr(importer, "run", fake_run)
+    archive = tmp_path / "Советское_кино.zip"
+
+    assert main(["import-pack", str(archive), "--secret"]) == 0
+
+    assert captured["plan"] == importer.ImportPlan(
+        archives=(archive,), title=None, is_secret=True
+    )
+    out = capsys.readouterr().out
+    assert "Советское кино" in out
+    assert "50" in out
+
+
+def test_import_pack_says_which_themes_were_only_topped_up(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The command is meant to be re-run, so «created» and «topped up» are
+    different answers and the operator asked for one of them.
+
+    Kills on: one message for both — a re-run that quietly created a second
+    theme would read exactly like a re-run that added nothing.
+    """
+    from budge.packs import importer
+
+    serve_environment(monkeypatch)
+
+    async def fake_run(caller: object, plan: importer.ImportPlan) -> importer.ImportReport:
+        return importer.ImportReport(
+            packs=(
+                importer.ImportedPack(
+                    title="Валюта",
+                    category_id="cat-1",
+                    created=False,
+                    images_added=0,
+                    images_total=50,
+                ),
+            )
+        )
+
+    monkeypatch.setattr(importer, "run", fake_run)
+
+    assert main(["import-pack", str(tmp_path / "Валюта.zip")]) == 0
+    assert "дополнена" in capsys.readouterr().out
+
+
+def test_import_pack_refuses_one_title_for_several_archives(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Kills on: `--title` applied to each archive in turn — every pack
+    would be imported into that one theme, and nothing would say so."""
+    serve_environment(monkeypatch)
+
+    with pytest.raises(SystemExit) as excinfo:
+        main(
+            [
+                "import-pack",
+                str(tmp_path / "Валюта.zip"),
+                str(tmp_path / "Советское_кино.zip"),
+                "--title",
+                "Всё сразу",
+            ]
+        )
+
+    assert excinfo.value.code == 2
+    assert "--title" in capsys.readouterr().err
+
+
+def test_import_pack_reports_a_failure_instead_of_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Kills on: letting `ImportFailed` escape `asyncio.run` — the operator
+    would get a traceback instead of the one line that names the file, and
+    the non-zero exit would be an accident rather than a decision."""
+    from budge.packs import importer
+
+    serve_environment(monkeypatch)
+
+    async def failing_run(caller: object, plan: importer.ImportPlan) -> importer.ImportReport:
+        raise importer.ImportFailed("Кино.zip → Чародеи.jpg: POST /api/media ответил 413")
+
+    monkeypatch.setattr(importer, "run", failing_run)
+
+    assert main(["import-pack", str(tmp_path / "Кино.zip")]) == 1
+    err = capsys.readouterr().err
+    assert "импорт остановлен" in err
+    assert "Чародеи.jpg" in err
