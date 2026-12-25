@@ -438,3 +438,51 @@ async def test_reset_refuses_a_body_it_does_not_understand(
         )
 
     assert response.status_code == 422
+
+
+async def test_a_match_without_secrets_runs_from_creation_to_a_replay(
+    clean_db: None, api_settings: ApiSettings
+) -> None:
+    """Exactly `cells` ordinary themes and not one secret in the library.
+
+    Kills on: the route dropping the setting, the frame not reporting it,
+    or a reset bringing secrets back."""
+    async with running_app(build_app(api_settings)) as client:
+        await log_in(client)
+        created = await client.post(
+            "/api/matches",
+            json={"board": BOARD, "player_count": 2, "settings": {"secrets_enabled": False}},
+        )
+        assert created.status_code == 201, created.text
+        match_id = created.json()["match_id"]
+        for index in range(12):
+            theme = await client.post(
+                "/api/library/categories", json={"title": f"Тема {index}", "is_secret": False}
+            )
+            assert theme.status_code == 201, theme.text
+        for index in range(2):
+            added = await client.post(
+                f"/api/matches/{match_id}/players",
+                json={"player_id": str(UUID(int=index + 1)), "name": f"P{index}", "colour": "#1"},
+            )
+            assert added.status_code == 200, added.text
+
+        refused = await client.post(
+            f"/api/matches/{match_id}/secrets",
+            json={"player_id": str(UUID(int=1)), "category": str(uuid4())},
+        )
+        assert refused.status_code == 409
+        assert refused.json()["reason"] == "secrets_disabled"
+
+        for step in ("deal", "start"):
+            answer = await client.post(f"/api/matches/{match_id}/{step}")
+            assert answer.status_code == 200, answer.text
+        frame = (await client.get(f"/api/matches/{match_id}")).json()["frame"]
+        assert frame["secrets_enabled"] is False
+        assert len(frame["groups"]) == 12
+        assert all(group["revealed"] for group in frame["groups"])
+
+        reset = await client.post(f"/api/matches/{match_id}/reset", json={"keep_roster": True})
+        assert reset.status_code == 200, reset.text
+        redealt = await client.post(f"/api/matches/{match_id}/deal")
+        assert redealt.status_code == 200, redealt.text

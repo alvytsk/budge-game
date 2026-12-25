@@ -40,6 +40,7 @@ class SettingsBody(Body):
     base_seconds: int = 60
     bonus_cap_seconds: int = 15
     pass_penalty_seconds: int = 3
+    secrets_enabled: bool = True
 
 
 class CreateMatchBody(Body):

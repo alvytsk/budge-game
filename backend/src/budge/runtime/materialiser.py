@@ -168,21 +168,25 @@ class Materialiser:
         handing back an empty plan in either case lets those rejections
         happen instead of a `ZeroDivisionError` or a `KeyError` reaching
         `CommitPath` as an unclassified fault.
+
+        A match created without secrets skips the secret step: every cell
+        takes an ordinary, revealed category, so the draw is one per cell.
         """
         players = tuple(player.id for player in state.players)
         secrets = dict(state.secrets)
-        if not players or any(player not in secrets for player in players):
+        with_secrets = state.settings.secrets_enabled
+        if not players or (with_secrets and any(player not in secrets for player in players)):
             return DealPlan(cells=())
         shares = self._shares(state, players)
 
         ordinary = await self._bank.draw_categories(
-            tx, state.board.cell_count - len(players), exclude=frozenset(secrets.values())
+            tx, state.board.cell_count - len(secrets), exclude=frozenset(secrets.values())
         )
 
         dealt: list[DealtCell] = []
         pool = iter(ordinary)
         for owner, owned in shares:
-            secret_at = self._random.randrange(len(owned))
+            secret_at = self._random.randrange(len(owned)) if with_secrets else None
             for position, cell in enumerate(owned):
                 is_secret = position == secret_at
                 dealt.append(

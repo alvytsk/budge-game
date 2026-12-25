@@ -77,6 +77,7 @@ async def create_match(body: CreateMatchBody, request: Request) -> JSONResponse:
             base_seconds=body.settings.base_seconds,
             bonus_cap_seconds=body.settings.bonus_cap_seconds,
             pass_penalty_seconds=body.settings.pass_penalty_seconds,
+            secrets_enabled=body.settings.secrets_enabled,
         ),
         body.player_count,
     )

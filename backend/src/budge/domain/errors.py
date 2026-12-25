@@ -9,6 +9,7 @@ class RejectionReason(StrEnum):
     DUPLICATE_PLAYER = "duplicate_player"
     UNKNOWN_PLAYER = "unknown_player"
     SECRET_MISSING = "secret_missing"
+    SECRETS_DISABLED = "secrets_disabled"
     DUPLICATE_CATEGORY = "duplicate_category"
     DEAL_INVALID = "deal_invalid"
     DEAL_INCOMPLETE = "deal_incomplete"

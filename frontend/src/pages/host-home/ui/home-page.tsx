@@ -128,6 +128,7 @@ export function HomePage() {
   const [width, setWidth] = useState(4);
   const [height, setHeight] = useState(3);
   const [players, setPlayers] = useState(3);
+  const [secrets, setSecrets] = useState(true);
   // The archive is the same list with the other half of the rows in it.
   // A single list with a marker per row would make putting a match away
   // look as though nothing had happened.
@@ -204,6 +205,14 @@ export function HomePage() {
               </label>
             ))
           }
+          <label className="flex items-center gap-2 py-2 text-sm text-stage-muted">
+            <input
+              type="checkbox"
+              checked={secrets}
+              onChange={(event) => setSecrets(event.target.checked)}
+            />
+            Секретные темы
+          </label>
           {broken && <p className="text-amber-300 text-sm">{broken}</p>}
           <button
             type="button"
@@ -211,6 +220,7 @@ export function HomePage() {
               void create.mutateAsync({
                 board: { width, height },
                 player_count: players,
+                settings: { secrets_enabled: secrets },
               })
             }
             className="rounded-lg bg-white/15 px-4 py-2"

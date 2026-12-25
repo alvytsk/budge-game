@@ -8,6 +8,7 @@ what it is given. This is that assembler.
 
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from random import Random
 from uuid import uuid4
@@ -602,3 +603,23 @@ async def test_redealing_moves_the_board_around(
     assert len(layouts) > 1, (
         "re-dealing from the same state must reshuffle, not repeat one layout"
     )
+
+
+async def test_a_match_without_secrets_is_dealt_ordinary_themes_only(
+    clean_db: None, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    """Kills on: drawing `cells - players` themes when no secret fills the gap."""
+    recorded = build_rich_stream()
+    before, _ = _setup_state_before(recorded, BoardDealt)
+    state = replace(
+        before, settings=replace(before.settings, secrets_enabled=False), secrets={}
+    )
+    bank = FakeCategoryBank()
+    materialiser = Materialiser(FakeClock(NOW), MatchRepository(sessions), bank, Random(0))
+
+    ctx = await materialiser.build(state, DealBoard(), _tx())
+
+    assert bank.drawn_categories == state.board.cell_count
+    assert ctx.deal is not None
+    assert all(dealt.revealed for dealt in ctx.deal.cells)
+    assert len(decide(state, DealBoard(), ctx)) == 1

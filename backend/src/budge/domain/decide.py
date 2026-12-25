@@ -110,6 +110,8 @@ def _add_player(state: MatchState, command: AddPlayer) -> tuple[Event, ...]:
 
 def _assign_secret(state: MatchState, command: AssignSecret) -> tuple[Event, ...]:
     _require_setup(state)
+    if not state.settings.secrets_enabled:
+        raise Rejected(RejectionReason.SECRETS_DISABLED)
     if not any(p.id == command.player_id for p in state.players):
         raise Rejected(RejectionReason.UNKNOWN_PLAYER)
     for owner, category in state.secrets.items():
@@ -124,7 +126,9 @@ def _deal_board(state: MatchState, ctx: DecisionContext) -> tuple[Event, ...]:
     _require_setup(state)
     if len(state.players) != state.player_count:
         raise Rejected(RejectionReason.PLAYER_COUNT_INVALID)
-    if any(p.id not in state.secrets for p in state.players):
+    if state.settings.secrets_enabled and any(
+        p.id not in state.secrets for p in state.players
+    ):
         raise Rejected(RejectionReason.SECRET_MISSING)
     if ctx.deal is None:
         raise Rejected(RejectionReason.DEAL_INVALID)
